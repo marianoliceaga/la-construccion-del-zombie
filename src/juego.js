@@ -181,7 +181,7 @@ export class Juego {
   obtener() {
     let pj = this.pool.pop();
     if (pj) {
-      pj.cambiarGeometria(this.fabrica.geoNormal[pj.variante]);
+      this.fabrica.normalizar(pj);
       if (pj.libro) pj.libro.visible = false;
       pj.mesh.visible = true;
       return pj;
@@ -672,7 +672,7 @@ export class Juego {
       const d = Math.hypot(e.x - p.x, e.y - p.y);
       m.visible = d < this.esc.calidad.lejos * 0.8;
       if (!m.visible) continue;
-      e.pj.animar({ dt, vel: Math.hypot(e.vx, e.vy), zombie: e.estado === 'zombie', agarrar: e.estado === 'persigue' && d < 2.4 });
+      e.pj.animar({ dt, vel: Math.hypot(e.vx, e.vy), zombie: e.estado === 'zombie', agarrar: e.estado === 'persigue' && d < 2.4, lejos: d > 30 });
     }
   }
 

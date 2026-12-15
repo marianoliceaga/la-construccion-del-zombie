@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Inspección Rocketbox</title></head>
+<body><pre id="out"></pre>
+<script type="module">
+import * as THREE from 'three';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { TGALoader } from 'three/addons/loaders/TGALoader.js';
+
+const FUENTE = new URLSearchParams(location.search).get('fuente') || 'http://127.0.0.1:5181/';
+const out = [];
+const log = (...a) => out.push(a.join(' '));
+const cargar = (url, recursos) => new Promise((res, rej) => {
+  const m = new THREE.LoadingManager();
+  m.addHandler(/\.tga$/i, new TGALoader(m));
+  const l = new FBXLoader(m);
+  if (recursos) l.setResourcePath(recursos);
+  l.load(url, res, undefined, rej);
+});
+window.inspeccionar = async () => {
+  const g = await cargar(FUENTE + 'Business_Male_01/Business_Male_01.fbx', FUENTE + 'Business_Male_01/Textures/');
+  g.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(g);
+  log('box', JSON.stringify(box.min), JSON.stringify(box.max), 'scale', JSON.stringify(g.scale));
+  let huesos = 0;
+  g.traverse((o) => {
+    if (o.isBone) huesos++;
+    if (o.isMesh) {
+      const geo = o.geometry;
+      const tris = (geo.index ? geo.index.count : geo.attributes.position.count) / 3;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      log('mesh', o.name, o.type, 'tris', tris, 'attrs', Object.keys(geo.attributes).join(','), 'grupos', geo.groups.length);
+      for (const m of mats) log('  mat', m.name, m.type, 'map', m.map?.name || m.map?.image?.width, 'normal', !!m.normalMap, 'spec', !!m.specularMap, 'alpha', !!m.alphaMap, 'transp', m.transparent);
+      if (o.isSkinnedMesh) log('  bones', o.skeleton.bones.length, o.skeleton.bones.slice(0, 6).map((b) => b.name).join('|'));
+    }
+  });
+  log('huesos', huesos);
+  const nombres = [];
+  g.traverse((o) => { if (o.isBone) nombres.push(o.name); });
+  log('nombres', nombres.join('|'));
+  // orientación: posición de cabeza y dedos del pie
+  const w = (n) => { const o = g.getObjectByName(n); return o ? JSON.stringify(o.getWorldPosition(new THREE.Vector3()).toArray().map((v) => +v.toFixed(3))) : 'no'; };
+  log('Head', w('Bip01 Head'), 'LFoot', w('Bip01 L Foot'), 'LToe', w('Bip01 L Toe0'), 'LHand', w('Bip01 L Hand'), 'Pelvis', w('Bip01 Pelvis'), 'Bip01', w('Bip01'));
+  const a = await cargar(FUENTE + 'anim/m_walk_neutral_01.fbx');
+  log('anim clips', a.animations.length, a.animations.map((c) => c.name + ':' + c.duration.toFixed(2) + 's/' + c.tracks.length).join(' '));
+  const c = a.animations[0];
+  for (const t of c.tracks.slice(0, 6)) log('  track', t.name, t.times.length);
+  const raiz = c.tracks.filter((t) => /Bip01\.position|Bip01_Pelvis\.position|Pelvis\.position/.test(t.name));
+  for (const t of raiz) { const v = t.values; log('  raiz', t.name, 'ini', v.slice(0, 3).join(','), 'fin', v.slice(-3).join(',')); }
+  return out.join('\n');
+};
+window.listo = true;
+</script></body></html>

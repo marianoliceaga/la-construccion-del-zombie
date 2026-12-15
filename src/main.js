@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { Mundo2D } from './colision.js';
 import { Escenario } from './mundo.js';
 import { Fabrica } from './personajes.js';
+import { cargarReales } from './personajesReales.js';
 import { Sonido } from './audio.js';
 import { Entrada } from './entrada.js';
 import { Juego, DIF } from './juego.js';
@@ -82,6 +83,10 @@ async function arrancar() {
     document.fonts.load('400 40px Anton'),
     document.fonts.load('700 16px Inter'),
   ]).catch(() => {});
+  // avatares realistas en paralelo con el mapa; si fallan, quedan los personajes simples
+  const simples = new URLSearchParams(location.search).get('personajes') === 'simples';
+  const promReales = simples ? Promise.resolve(null)
+    : cargarReales().catch((e) => { console.warn('Personajes realistas no disponibles:', e); return null; });
   mapa = await cargarMapa();
   barraCarga(0.58);
   await esperarCuadro();
@@ -103,7 +108,7 @@ async function arrancar() {
   post.ocultarEnAO(...esc.sinAO);
   barraCarga(0.86);
   await esperarCuadro();
-  const fabrica = new Fabrica(Q.sombras > 0);
+  const fabrica = new Fabrica(Q.sombras > 0, await promReales);
   sonido = new Sonido();
   entrada = new Entrada();
   juego = new Juego({ esc, m2, mapa, camara, fabrica, sonido, ui: UI });

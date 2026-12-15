@@ -15,9 +15,10 @@ npm run mapa       # regenera public/mapa.json desde data-raw/osm.xml (requiere 
 
 - `src/` juego (three.js): mundo, colisiones, personajes, audio, lógica, HUD.
 - `api/` funciones de Vercel para el ranking (Upstash Redis: `KV_REST_API_URL` / `KV_REST_API_TOKEN`).
-- `tools/` preprocesamiento del mapa de OpenStreetMap.
+- `tools/` preprocesamiento del mapa de OpenStreetMap y conversor de personajes (`tools/rocketbox/`).
 
 Mapa: © colaboradores de OpenStreetMap (ODbL).
+Personajes 3D y animaciones: [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), © 2020 Microsoft, licencia MIT (ver `public/personajes/LICENCIA-Rocketbox.md`).
 
 ## Publicación
 

@@ -559,10 +559,12 @@ export class Personaje {
   }
 }
 
-// Fábrica con geometrías compartidas
+// Fábrica con geometrías compartidas. Si se cargaron los avatares realistas (personajesReales.js) los usa;
+// si no, arma los personajes simples de siempre.
 export class Fabrica {
-  constructor(sombras) {
+  constructor(sombras, reales = null) {
     this.sombras = sombras;
+    this.reales = reales;
     this.variantes = variantesTraje(14, 31);
     this.geoNormal = this.variantes.map((v) => construirCuerpo(v));
     this.geoZombie = this.variantes.map((v) => construirCuerpo({ ...v, zombie: true }));
@@ -570,15 +572,28 @@ export class Fabrica {
     recursosLibro();
   }
   protagonista() {
+    if (this.reales) return this.reales.protagonista(this.sombras);
     return new Personaje(this.geoProta, PROTAGONISTA, this.sombras);
   }
   perseguidor(i) {
+    if (this.reales) return this.reales.perseguidor(i, this.sombras);
     const k = i % this.variantes.length;
     const p = new Personaje(this.geoNormal[k], this.variantes[k], this.sombras);
     p.variante = k;
     return p;
   }
   zombificar(p) {
+    if (p.real) {
+      p.zombificar();
+      if (!p.libro) {
+        const l = crearLibro(1.05);
+        l.position.set(0, -0.12, 0.4);
+        l.rotation.set(0.6, 0, 0);
+        p.ancla.add(l);
+        p.libro = l;
+      }
+      return;
+    }
     p.cambiarGeometria(this.geoZombie[p.variante]);
     if (!p.libro) {
       const l = crearLibro(1.05);
@@ -587,5 +602,9 @@ export class Fabrica {
       p.huesos[H.pecho].add(l);
       p.libro = l;
     }
+  }
+  normalizar(p) {
+    if (p.real) p.normalizar();
+    else p.cambiarGeometria(this.geoNormal[p.variante]);
   }
 }
