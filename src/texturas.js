@@ -107,7 +107,9 @@ export function texPasto() {
   return tex(c);
 }
 
-export function texCorteza() {
+export function texDeCanvas(c) { return tex(c); }
+export function texCorteza() { return tex(lienzoCorteza()); }
+export function lienzoCorteza() {
   // corteza de plátano: manchas claras y verdosas
   const r = rng(41);
   const [c, x] = lienzo(256);
@@ -123,7 +125,7 @@ export function texCorteza() {
     x.fill();
   }
   x.globalAlpha = 1;
-  return tex(c);
+  return c;
 }
 
 // Hojas de plátano (palmadas) con transparencia

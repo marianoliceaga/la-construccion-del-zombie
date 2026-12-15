@@ -33,12 +33,39 @@ export function materialPersonaje() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 });
   m.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aRough;\nvarying float vRough;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRough = aRough;');
+      .replace('#include <common>', '#include <common>\nattribute float aRough;\nvarying float vRough;\nvarying vec3 vPosL;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRough = aRough;\nvPosL = transformed;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vRough;')
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRough;');
+      .replace('#include <common>', `#include <common>
+varying float vRough;
+varying vec3 vPosL;
+float ph(vec3 p){ p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+float pn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+  return mix(mix(mix(ph(i), ph(i+vec3(1,0,0)), f.x), mix(ph(i+vec3(0,1,0)), ph(i+vec3(1,1,0)), f.x), f.y),
+             mix(mix(ph(i+vec3(0,0,1)), ph(i+vec3(1,0,1)), f.x), mix(ph(i+vec3(0,1,1)), ph(i+vec3(1,1,1)), f.x), f.y), f.z); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+float telaK = smoothstep(0.55, 0.7, vRough);
+float trama = pn(vPosL * vec3(260.0, 260.0, 260.0));
+float arrugas = pn(vPosL * vec3(9.0, 22.0, 9.0));
+diffuseColor.rgb *= 1.0 + telaK * ((trama - 0.5) * 0.16 + (arrugas - 0.5) * 0.22);`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRough;')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{
+  float hh = telaK * (trama * 0.0006 + arrugas * 0.004);
+  vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
+  vec2 dh = vec2(dFdx(hh), dFdy(hh));
+  vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
+  float det = dot(sx, r1) * faceDirection;
+  normal = normalize(abs(det) * normal - sign(det) * (dh.x * r1 + dh.y * r2));
+}`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+{
+  // luz de borde cálida (contraluz del atardecer) que despega al personaje del fondo
+  float fr = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
+  totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.75, 0.5) * fr * 0.35;
+}`);
   };
+  m.customProgramCacheKey = () => 'personaje2';
   MATERIAL = m;
   return m;
 }
