@@ -662,11 +662,11 @@ export class Escenario {
 
     const ESPECIES = [
       // morera podada: fuste corto, ramas abiertas en paraguas, copa ancha y densa, verde claro
-      { fuste: 2.9, ramas: 4, abre: 1.05, copa: [7.2, 5.6, 3.0], n: 30, tam: [1.25, 1.9], hsl: [0.225, 0.52, 0.5], corteza: 0x9a8b78, grosor: 0.4 },
+      { fuste: 2.9, ramas: 4, abre: 1.05, copa: [7.2, 5.6, 3.0], n: 30, tam: [1.25, 1.9], hsl: [0.225, 0.52, 0.5], corteza: 0x9a8b78, grosor: 0.4, inclina: 0.05 },
       // fresno: copa ovalada más alta y aireada, verde más oscuro
-      { fuste: 4.0, ramas: 3, abre: 0.5, copa: [9.4, 3.9, 4.3], n: 24, tam: [1.05, 1.6], hsl: [0.27, 0.42, 0.4], corteza: 0x8c877d, grosor: 0.32 },
+      { fuste: 4.3, ramas: 3, abre: 0.6, copa: [10.2, 4.9, 4.6], n: 30, tam: [1.15, 1.75], hsl: [0.27, 0.42, 0.4], corteza: 0x8c877d, grosor: 0.34, inclina: 0.13 },
       // plátano: tronco alto y claro, copa grande, hoja verde amarillenta
-      { fuste: 4.8, ramas: 4, abre: 0.7, copa: [11.0, 5.4, 4.6], n: 32, tam: [1.3, 2.1], hsl: [0.19, 0.46, 0.52], corteza: 0xc9c6aa, grosor: 0.38 },
+      { fuste: 5.2, ramas: 4, abre: 0.8, copa: [12.2, 6.6, 5.0], n: 40, tam: [1.4, 2.25], hsl: [0.19, 0.46, 0.52], corteza: 0xc9c6aa, grosor: 0.44, inclina: 0.17 },
     ];
     const geos = ESPECIES.map((E, ie) => {
       const rr = TX.rng(311 + ie * 17);
@@ -752,6 +752,20 @@ export class Escenario {
       a[especie(t[0], t[1])].push(t);
     }
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), e = new THREE.Euler();
+    // Los árboles de las acequias crecen inclinados hacia la calzada buscando luz:
+    // las copas de las dos veredas se juntan sobre la calle (los "túneles verdes" mendocinos)
+    const qInc = new THREE.Quaternion(), eje = new THREE.Vector3();
+    const haciaCalle = (x, y) => {
+      let sx = 0, sy = 0;
+      for (const rad of [3, 5.5]) {
+        for (let k = 0; k < 12; k++) {
+          const a = (k / 12) * PI * 2, dx = Math.cos(a), dy = Math.sin(a);
+          if (this.m2.tipo(x + dx * rad, y + dy * rad) === T.ASFALTO) { sx += dx; sy += dy; }
+        }
+      }
+      const l = Math.hypot(sx, sy);
+      return l > 0.5 ? [sx / l, sy / l] : null;
+    };
     const cc = new THREE.Color(), ct = new THREE.Color();
     const sombraArboles = this.calidad.sombraArboles;
     for (const [c, listas] of porChunk) {
@@ -764,6 +778,13 @@ export class Escenario {
         lista.forEach((t, k) => {
           const sc = t[2];
           e.set((r() - 0.5) * 0.06, r() * PI * 2, (r() - 0.5) * 0.06); q.setFromEuler(e);
+          const dir = haciaCalle(t[0], t[1]);
+          if (dir) {
+            // eje = arriba × dirección (en el mundo, el mapa (x, y) es (x, -z))
+            eje.set(-dir[1], 0, -dir[0]).normalize();
+            qInc.setFromAxisAngle(eje, E.inclina * (0.7 + r() * 0.6));
+            q.premultiply(qInc);
+          }
           p.set(t[0], 0.2, -t[1]);
           s.set(sc * (0.9 + r() * 0.2), sc * (0.88 + r() * 0.24), sc * (0.9 + r() * 0.2));
           m4.compose(p, q, s);
