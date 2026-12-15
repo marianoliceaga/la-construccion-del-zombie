@@ -439,7 +439,8 @@ export class Escenario {
   // ------------------------------------------------------------------ edificios
   edificios() {
     const PALETA = {
-      revoque: ['#e9dcc3', '#dcb991', '#d9a07f', '#efe7da', '#bdb6ab', '#c98763', '#e3cf94', '#b9c2a8', '#d7c7b0', '#c9b7a3'],
+      // fotos aéreas del microcentro: predominan blancos, grises y cremas; pocos ocres
+      revoque: ['#ece6da', '#e2d6c2', '#d8c3a6', '#f0ece4', '#c4bfb6', '#d1a586', '#e4d6a8', '#bfc4b4', '#dcd2c2', '#cfc3b3'],
       torre: ['#a4a7a8', '#cdbfa8', '#8f9496', '#b7ab98', '#d6d0c4'],
       vidrio: ['#38444e', '#2f3b3a', '#46515c'],
       ladrillo: ['#7e4c3e', '#8a5a4a', '#704537'],
@@ -1159,9 +1160,10 @@ export class Escenario {
     // Los Andes al oeste, a contraluz del atardecer: siluetas azuladas que nacen de la bruma
     const bruma = new THREE.Color(0x8a8c98);
     const capas = [
-      { dist: 3800, hmin: 0.05, hmax: 0.135, col: new THREE.Color(0x5d6079), nieve: 0.1, seed: 3 },
-      { dist: 3000, hmin: 0.03, hmax: 0.08, col: new THREE.Color(0x3e4058), nieve: 9, seed: 5 },
-      { dist: 2300, hmin: 0.012, hmax: 0.035, col: new THREE.Color(0x343243), nieve: 9, seed: 7 },
+      // la precordillera arranca a pocos km al oeste del centro y ocupa buena parte del horizonte
+      { dist: 3800, hmin: 0.06, hmax: 0.2, col: new THREE.Color(0x5d6079), nieve: 0.15, seed: 3 },
+      { dist: 3000, hmin: 0.035, hmax: 0.12, col: new THREE.Color(0x46475c), nieve: 9, seed: 5 },
+      { dist: 2300, hmin: 0.015, hmax: 0.055, col: new THREE.Color(0x3a3746), nieve: 9, seed: 7 },
     ];
     const nieve = new THREE.Color(0xc9bcc8);
     const grupo = new THREE.Group();
