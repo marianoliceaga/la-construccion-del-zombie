@@ -1,0 +1,485 @@
+"""Convierte datos de OpenStreetMap del microcentro de Mendoza en un JSON compacto
+para el juego: calles, manzanas, veredas, acequias, árboles, lotes de edificios,
+plazas, comercios e intersecciones. Coordenadas en metros: x = este, y = norte,
+origen en el Escudo Provincial de la Plaza Independencia."""
+import json, math, random, sys, heapq
+import xml.etree.ElementTree as ET
+from collections import defaultdict
+from shapely.geometry import LineString, Polygon, Point, MultiPolygon, box
+from shapely.ops import unary_union, polygonize
+from shapely import affinity
+
+SRC = sys.argv[1]
+OUT = sys.argv[2]
+random.seed(1861)  # año del terremoto de Mendoza
+
+LAT0, LON0 = -32.8895651, -68.8453472  # Escudo Provincial (nodo OSM 1729134140)
+KX = math.cos(math.radians(LAT0)) * 111320.0
+KY = 110540.0
+
+# Rectángulo jugable (metros). Fuera de él hay vallas y niebla.
+PLAY = (-930.0, -800.0, 1150.0, 700.0)
+WORLD = box(PLAY[0] - 170, PLAY[1] - 170, PLAY[2] + 170, PLAY[3] + 170)
+
+WIDTH = {  # ancho de calzada (cordón a cordón), metros
+    'primary': 17.0, 'trunk': 18.0, 'secondary': 13.0, 'tertiary': 11.0,
+    'residential': 9.5, 'unclassified': 9.0, 'living_street': 6.5, 'pedestrian': 11.0,
+}
+SIDEWALK = 3.4
+ACEQ_W = 0.8
+ACEQ_LIP = 0.18
+CORNER_CLEAR = 7.0
+
+
+def xy(lat, lon):
+    return ((lon - LON0) * KX, (lat - LAT0) * KY)
+
+
+root = ET.parse(SRC).getroot()
+NODES = {}
+NODE_TAGS = {}
+for n in root.findall('node'):
+    NODES[n.get('id')] = xy(float(n.get('lat')), float(n.get('lon')))
+    t = {x.get('k'): x.get('v') for x in n.findall('tag')}
+    if t:
+        NODE_TAGS[n.get('id')] = t
+
+WAYS = []
+for w in root.findall('way'):
+    t = {x.get('k'): x.get('v') for x in w.findall('tag')}
+    refs = [nd.get('ref') for nd in w.findall('nd') if nd.get('ref') in NODES]
+    WAYS.append((w.get('id'), t, refs))
+
+# ---------------------------------------------------------------- calles
+names = []
+name_idx = {}
+
+
+def nidx(nm):
+    nm = nm or ''
+    if nm not in name_idx:
+        name_idx[nm] = len(names)
+        names.append(nm)
+    return name_idx[nm]
+
+
+streets = []  # (LineString, width, type, name)
+for wid, t, refs in WAYS:
+    hw = t.get('highway')
+    if hw not in WIDTH or len(refs) < 2:
+        continue
+    if t.get('area') == 'yes':
+        continue
+    width = WIDTH[hw]
+    if t.get('lanes'):
+        try:
+            width = max(width, min(22.0, 3.3 * float(t['lanes']) + 2.0))
+        except ValueError:
+            pass
+    pts = [NODES[r] for r in refs]
+    ls = LineString(pts)
+    if not ls.intersects(WORLD):
+        continue
+    streets.append((ls, width, hw, t.get('name', ''), refs))
+
+print('calles', len(streets))
+
+# Caras (manzanas) por poligonización de los ejes de calle
+merged = unary_union([s[0] for s in streets])
+faces = [f for f in polygonize(merged) if f.area > 40]
+print('caras', len(faces))
+
+# Superficie de calzada
+road_polys = []
+for ls, width, hw, nm, refs in streets:
+    road_polys.append(ls.buffer(width / 2.0, cap_style=2, join_style=2, mitre_limit=3))
+roads = unary_union(road_polys)
+ped_roads = unary_union([ls.buffer(width / 2.0 + 0.5, cap_style=2, join_style=2)
+                         for ls, width, hw, nm, refs in streets if hw == 'pedestrian'])
+
+# Parques
+parks = []
+grass = []
+for wid, t, refs in WAYS:
+    if len(refs) < 4 or refs[0] != refs[-1]:
+        continue
+    poly = Polygon([NODES[r] for r in refs])
+    if not poly.is_valid:
+        poly = poly.buffer(0)
+    if t.get('leisure') == 'park' and poly.area > 1500:
+        parks.append((poly, t.get('name', '')))
+    elif t.get('landuse') == 'grass' or (t.get('leisure') == 'park' and poly.area <= 1500):
+        grass.append(poly)
+water = []
+for wid, t, refs in WAYS:
+    if t.get('natural') == 'water' and len(refs) > 3 and refs[0] == refs[-1]:
+        p = Polygon([NODES[r] for r in refs])
+        if p.is_valid and p.intersects(WORLD):
+            water.append(p)
+
+
+def rnd(v):
+    return round(v, 1)
+
+
+def ring(coords):
+    c = list(coords)
+    if len(c) > 1 and c[0] == c[-1]:
+        c = c[:-1]
+    out = []
+    for x, y in c:
+        out += [rnd(x), rnd(y)]
+    return out
+
+
+def polys_of(g):
+    if g.is_empty:
+        return []
+    if isinstance(g, Polygon):
+        return [g]
+    if isinstance(g, MultiPolygon):
+        return list(g.geoms)
+    return [p for p in getattr(g, 'geoms', []) if isinstance(p, Polygon)]
+
+
+def poly_json(p):
+    p = p.simplify(0.15)
+    o = {'o': ring(p.exterior.coords)}
+    if p.interiors:
+        o['h'] = [ring(i.coords) for i in p.interiors]
+    return o
+
+
+# ---------------------------------------------------------------- emblemáticos
+LAND = {'160979123': 'teatro', '161862221': 'legislatura'}
+landmarks = []
+land_polys = []
+for wid, t, refs in WAYS:
+    if wid in LAND and len(refs) > 3:
+        landmarks.append({'k': LAND[wid], 'p': ring([NODES[r] for r in refs])})
+        land_polys.append(Polygon([NODES[r] for r in refs]).buffer(1.5))
+LAND_U = unary_union(land_polys) if land_polys else None
+
+# ---------------------------------------------------------------- manzanas
+blocks = []
+all_curbs = []
+aceq = []
+trees = []
+lots = []
+plazas = []
+islands = []
+
+for f in faces:
+    if not f.intersects(WORLD):
+        continue
+    curb_g = f.difference(roads)
+    for curb in polys_of(curb_g):
+        if curb.area < 25:
+            continue
+        # cordones redondeados
+        c2 = curb.buffer(-2.5, join_style=2).buffer(2.5, join_style=1, resolution=4)
+        if c2.is_empty or c2.area < 25:
+            islands.append(curb)
+            all_curbs.append(curb)
+            continue
+        curb = max(polys_of(c2), key=lambda p: p.area)
+        all_curbs.append(curb)
+        cen = curb.representative_point()
+        park_name = None
+        for pp, pn in parks:
+            if pp.contains(cen) or (pp.intersection(curb).area > 0.5 * curb.area):
+                park_name = pn or 'Plaza'
+                break
+        inner = curb.buffer(-(ACEQ_LIP + ACEQ_W), join_style=2)
+        if inner.is_empty or curb.area < 300:
+            islands.append(curb)
+            all_curbs.append(curb)
+            continue
+
+        # ---- acequias a lo largo de cada lado (no en esquinas, no en peatonales)
+        ext = list(curb.exterior.coords)
+        if not curb.exterior.is_ccw:
+            ext = ext[::-1]
+        chans = []
+        coords = ext[:-1]
+        n = len(coords)
+        # segmentos largos (lados de la manzana)
+        for i in range(n):
+            a = coords[i]
+            b = coords[(i + 1) % n]
+            L = math.dist(a, b)
+            if L < CORNER_CLEAR * 2 + 4:
+                continue
+            ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+            nx, ny = -uy, ux  # hacia adentro (CCW)
+            off = ACEQ_LIP + ACEQ_W / 2
+            a2 = (a[0] + ux * CORNER_CLEAR + nx * off, a[1] + uy * CORNER_CLEAR + ny * off)
+            b2 = (b[0] - ux * CORNER_CLEAR + nx * off, b[1] - uy * CORNER_CLEAR + ny * off)
+            mid = ((a[0] + b[0]) / 2 - nx * 3, (a[1] + b[1]) / 2 - ny * 3)
+            if ped_roads.contains(Point(mid)):
+                continue
+            seg = LineString([a2, b2])
+            chans.append(seg)
+            aceq.append([rnd(a2[0]), rnd(a2[1]), rnd(b2[0]), rnd(b2[1])])
+            # plátanos sobre el borde interno de la acequia
+            tl = seg.length
+            k = 0.0 + random.uniform(1.5, 4.5)
+            toff = ACEQ_W / 2 + 0.55
+            while k < tl - 1.0:
+                px = a2[0] + ux * k + nx * toff
+                py = a2[1] + uy * k + ny * toff
+                if random.random() > 0.08:
+                    trees.append([rnd(px), rnd(py), round(random.uniform(0.75, 1.25), 2)])
+                k += random.uniform(7.5, 10.5)
+        chan_polys = unary_union([s.buffer(ACEQ_W / 2, cap_style=2) for s in chans]) if chans else None
+        side = curb.difference(chan_polys) if chan_polys is not None else curb
+
+        if park_name:
+            inner_p = curb.buffer(-(ACEQ_LIP + ACEQ_W + 2.2), join_style=2)
+            if not inner_p.is_empty:
+                g_in = sum(g.intersection(inner_p).area for g in grass if g.intersects(inner_p))
+                if g_in < 0.15 * inner_p.area:
+                    c = inner_p.centroid
+                    R = 400
+                    paths = unary_union([
+                        LineString([(c.x - R, c.y), (c.x + R, c.y)]).buffer(2.2),
+                        LineString([(c.x, c.y - R), (c.x, c.y + R)]).buffer(2.2),
+                        LineString([(c.x - R, c.y - R), (c.x + R, c.y + R)]).buffer(1.6),
+                        LineString([(c.x - R, c.y + R), (c.x + R, c.y - R)]).buffer(1.6),
+                        c.buffer(9),
+                        inner_p.exterior.buffer(2.0),
+                    ])
+                    for gp in polys_of(inner_p.difference(paths)):
+                        if gp.area > 20:
+                            grass.append(gp)
+            plazas.append({'name': park_name, 'side': [poly_json(p) for p in polys_of(side)],
+                           'inner': poly_json(curb.buffer(-(ACEQ_LIP + ACEQ_W + 2.2), join_style=2))
+                           if not curb.buffer(-(ACEQ_LIP + ACEQ_W + 2.2)).is_empty else None})
+            continue
+
+        blines = polys_of(curb.buffer(-(ACEQ_LIP + ACEQ_W + SIDEWALK), join_style=2))
+        blocks.append({'side': [poly_json(p) for p in polys_of(side)]})
+        bid = len(blocks) - 1
+        for bl in blines:
+            if bl.area < 60:
+                continue
+            bl = bl.simplify(0.4)
+            depth = random.uniform(16, 24)
+            core = bl.buffer(-depth, join_style=2)
+            band = bl.difference(core) if not core.is_empty else bl
+            ex = list(bl.exterior.coords)
+            if not bl.exterior.is_ccw:
+                ex = ex[::-1]
+            m = len(ex) - 1
+            claimed = None
+            # edificio de esquina primero: los lados se procesan en orden
+            for i in range(m):
+                a = ex[i]
+                b = ex[i + 1]
+                L = math.dist(a, b)
+                if L < 3:
+                    continue
+                ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+                nx, ny = -uy, ux
+                t = 0.0
+                while t < L - 0.5:
+                    w = random.uniform(7, 16)
+                    if L - (t + w) < 5:
+                        w = L - t
+                    t0, t1 = t - (0.0 if t > 0 else 40), t + w + (40 if t + w >= L - 0.01 else 0)
+                    strip = Polygon([
+                        (a[0] + ux * t0 - nx * 1, a[1] + uy * t0 - ny * 1),
+                        (a[0] + ux * t1 - nx * 1, a[1] + uy * t1 - ny * 1),
+                        (a[0] + ux * t1 + nx * 60, a[1] + uy * t1 + ny * 60),
+                        (a[0] + ux * t0 + nx * 60, a[1] + uy * t0 + ny * 60),
+                    ])
+                    piece = band.intersection(strip)
+                    if claimed is not None:
+                        piece = piece.difference(claimed)
+                    for pc in polys_of(piece):
+                        if pc.area < 12:
+                            continue
+                        if LAND_U is not None and pc.intersection(LAND_U).area > 0.25 * pc.area:
+                            continue
+                        pc = pc.simplify(0.3)
+                        if pc.is_empty or not isinstance(pc, Polygon):
+                            continue
+                        cx, cy = pc.centroid.x, pc.centroid.y
+                        dcen = math.hypot(cx - 380, cy + 60)  # el centro comercial (San Martín y Sarmiento)
+                        r = random.random()
+                        if r < 0.03 + 0.08 * max(0, 1 - dcen / 900):
+                            floors = random.randint(10, 20)
+                        elif r < 0.30:
+                            floors = random.randint(4, 9)
+                        else:
+                            floors = random.randint(1, 3)
+                        lots.append({
+                            'p': ring(pc.exterior.coords),
+                            'f': floors,
+                            's': random.randint(0, 7),
+                            'e': [rnd(a[0] + ux * max(t, 0)), rnd(a[1] + uy * max(t, 0)), rnd(ux), rnd(uy)],
+                        })
+                    claimed = strip if claimed is None else claimed.union(strip)
+                    t += w
+            # interior de la manzana (patios / techos bajos)
+            if not core.is_empty:
+                for cp in polys_of(core):
+                    if cp.area > 40:
+                        lots.append({'p': ring(cp.simplify(0.5).exterior.coords), 'f': 0, 's': 0, 'e': None})
+
+print('manzanas', len(blocks), 'plazas', len(plazas), 'islas', len(islands), 'lotes', len(lots), 'acequias', len(aceq), 'arboles', len(trees))
+
+# Árboles en plazas
+grass_out = []
+for g in grass:
+    if g.intersects(WORLD) and g.area > 15:
+        grass_out.append(poly_json(g))
+        # árboles dentro del césped
+        minx, miny, maxx, maxy = g.bounds
+        cnt = int(g.area / 140)
+        tries = 0
+        placed = 0
+        while placed < cnt and tries < cnt * 10:
+            tries += 1
+            px, py = random.uniform(minx, maxx), random.uniform(miny, maxy)
+            if g.buffer(-2).contains(Point(px, py)) and math.hypot(px, py) > 26:
+                trees.append([rnd(px), rnd(py), round(random.uniform(0.9, 1.5), 2)])
+                placed += 1
+
+# ---------------------------------------------------------------- bancos y canteros
+bancos = []
+plaza_polys = [pp for pp, pn in parks]
+for g in grass:
+    if not g.intersects(WORLD) or g.area < 60:
+        continue
+    if not any(pp.buffer(5).contains(g.centroid) for pp in plaza_polys):
+        continue
+    ex = list(g.exterior.coords)
+    if not g.exterior.is_ccw:
+        ex = ex[::-1]
+    for i in range(len(ex) - 1):
+        a, b = ex[i], ex[i + 1]
+        L = math.dist(a, b)
+        if L < 9:
+            continue
+        ux, uy = (b[0] - a[0]) / L, (b[1] - a[1]) / L
+        k = random.uniform(3, 6)
+        while k < L - 3:
+            # afuera del césped (normal hacia la derecha en CCW)
+            px = a[0] + ux * k + uy * 1.3
+            py = a[1] + uy * k - ux * 1.3
+            if math.hypot(px, py) > 14:
+                bancos.append([rnd(px), rnd(py), round(math.atan2(uy, ux), 3), 0])
+            k += random.uniform(11, 17)
+for ls, width, hw, nm, refs in streets:
+    if hw != 'pedestrian':
+        continue
+    L = ls.length
+    k = 10.0
+    tipo = 1
+    while k < L - 10:
+        p0 = ls.interpolate(k)
+        p1 = ls.interpolate(min(L, k + 1))
+        ang = math.atan2(p1.y - p0.y, p1.x - p0.x)
+        if PLAY[0] < p0.x < PLAY[2] and PLAY[1] < p0.y < PLAY[3]:
+            bancos.append([rnd(p0.x), rnd(p0.y), round(ang, 3), tipo])
+        tipo = 2 if tipo == 1 else 1
+        k += 13.0
+
+# ---------------------------------------------------------------- intersecciones y grafo
+deg = defaultdict(set)
+node_streets = defaultdict(set)
+adj = defaultdict(list)
+for ls, width, hw, nm, refs in streets:
+    for i, r in enumerate(refs):
+        node_streets[r].add(nm)
+        if i > 0:
+            a, b = refs[i - 1], refs[i]
+            d = math.dist(NODES[a], NODES[b])
+            adj[a].append((b, d))
+            adj[b].append((a, d))
+            deg[a].add(b)
+            deg[b].add(a)
+
+inters = []
+for nid, nb in deg.items():
+    nms = [x for x in node_streets[nid] if x]
+    if len(nb) >= 3 and len(set(nms)) >= 2:
+        x, y = NODES[nid]
+        if PLAY[0] < x < PLAY[2] and PLAY[1] < y < PLAY[3]:
+            inters.append((nid, x, y, sorted(set(nms))))
+
+# Distancia por calles desde cada nodo hasta el escudo
+dist = {}
+pq = []
+for nid in adj:
+    x, y = NODES[nid]
+    d0 = math.hypot(x, y)
+    if d0 < 160:
+        dist[nid] = d0
+        heapq.heappush(pq, (d0, nid))
+while pq:
+    d, u = heapq.heappop(pq)
+    if d > dist.get(u, 1e18):
+        continue
+    for v, w in adj[u]:
+        nd = d + w
+        if nd < dist.get(v, 1e18):
+            dist[v] = nd
+            heapq.heappush(pq, (nd, v))
+
+inter_out = []
+for nid, x, y, nms in inters:
+    inter_out.append({'x': rnd(x), 'y': rnd(y), 'n': [nidx(s) for s in nms], 'd': round(dist.get(nid, -1))})
+
+# ---------------------------------------------------------------- comercios
+CATS = {
+    ('amenity', 'pharmacy'): 'farmacia', ('shop', 'kiosk'): 'kiosco', ('shop', 'newsagent'): 'kiosco',
+    ('shop', 'convenience'): 'almacen', ('shop', 'books'): 'libreria', ('shop', 'stationery'): 'libreria',
+    ('amenity', 'cafe'): 'cafe', ('amenity', 'restaurant'): 'resto', ('amenity', 'fast_food'): 'rapida',
+    ('amenity', 'ice_cream'): 'helados', ('shop', 'bakery'): 'panaderia', ('amenity', 'bank'): 'banco',
+    ('shop', 'clothes'): 'ropa', ('shop', 'shoes'): 'calzado', ('shop', 'optician'): 'optica',
+    ('amenity', 'bar'): 'bar', ('amenity', 'pub'): 'bar', ('tourism', 'hotel'): 'hotel',
+    ('shop', 'mobile_phone'): 'celulares', ('shop', 'electronics'): 'electro', ('shop', 'computer'): 'electro',
+    ('shop', 'hairdresser'): 'peluqueria', ('shop', 'copyshop'): 'fotocopias', ('shop', 'hardware'): 'ferreteria',
+    ('shop', 'supermarket'): 'super', ('shop', 'jewelry'): 'joyeria', ('amenity', 'payment_centre'): 'pagos',
+    ('shop', 'travel_agency'): 'turismo', ('tourism', 'hostel'): 'hostel', ('shop', 'wine'): 'vinoteca',
+}
+shops = []
+for nid, t in NODE_TAGS.items():
+    for (k, v), cat in CATS.items():
+        if t.get(k) == v:
+            x, y = NODES[nid]
+            if PLAY[0] < x < PLAY[2] and PLAY[1] < y < PLAY[3]:
+                shops.append([cat, rnd(x), rnd(y)])
+            break
+
+# ---------------------------------------------------------------- calles (para minimapa y HUD)
+street_out = []
+for ls, width, hw, nm, refs in streets:
+    c = ls.intersection(WORLD.buffer(60))
+    for g in ([c] if isinstance(c, LineString) else list(getattr(c, 'geoms', []))):
+        if isinstance(g, LineString) and len(g.coords) > 1:
+            street_out.append({'n': nidx(nm), 'w': width, 't': hw[0:3], 'p': ring(g.coords) if False else
+                               [v for xy_ in g.coords for v in (rnd(xy_[0]), rnd(xy_[1]))]})
+
+
+ground = unary_union([f for f in faces] + [roads]).intersection(WORLD)
+curbs_u = unary_union(all_curbs)
+asphalt = ground.difference(curbs_u)
+ped_area = ped_roads.intersection(asphalt)
+asphalt = asphalt.difference(ped_roads)
+print('asfalto', len(polys_of(asphalt)))
+
+out = {
+    'origin': [LAT0, LON0], 'play': PLAY, 'names': names,
+    'streets': street_out, 'blocks': blocks, 'plazas': plazas,
+    'islands': [poly_json(p) for p in islands if p.intersects(WORLD)],
+    'aceq': aceq, 'trees': trees, 'lots': lots, 'grass': grass_out,
+    'water': [poly_json(p) for p in water], 'bancos': bancos, 'inters': inter_out, 'shops': shops,
+    'landmarks': landmarks, 'asphalt': [poly_json(p) for p in polys_of(asphalt) if p.area > 2],
+    'ped': [poly_json(p) for p in polys_of(ped_area) if p.area > 2],
+}
+with open(OUT, 'w') as fh:
+    json.dump(out, fh, separators=(',', ':'), ensure_ascii=False)
+print('json', OUT)

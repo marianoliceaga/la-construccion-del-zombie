@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+  <title>La Construcción del Zombie</title>
+  <meta name="description" content="Huí por el microcentro de Mendoza hasta el escudo de la Plaza Independencia. Un juego de parodia en 3D." />
+  <meta property="og:title" content="La Construcción del Zombie" />
+  <meta property="og:description" content="Huí por el microcentro de Mendoza hasta el escudo de la Plaza Independencia." />
+  <meta property="og:type" content="website" />
+  <meta name="theme-color" content="#2a1420" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+</head>
+<body>
+  <canvas id="escena"></canvas>
+
+  <!-- HUD -->
+  <div id="hud" hidden>
+    <div class="hud-izq">
+      <div class="barra"><span class="etq">Energía</span><div class="pista"><div id="b-energia" class="relleno energia"></div></div></div>
+      <div class="barra"><span class="etq">Aguante</span><div class="pista"><div id="b-aguante" class="relleno aguante"></div></div></div>
+    </div>
+    <div class="hud-centro">
+      <div id="h-calle" class="calle"></div>
+      <div class="rumbo"><span id="h-flecha" class="flecha">▲</span><span id="h-dist">—</span></div>
+    </div>
+    <div class="hud-der">
+      <div class="dato"><span class="etq">Tiempo</span><b id="h-tiempo">0:00</b></div>
+      <div class="dato"><span class="etq">Convertidos</span><b id="h-conv">0</b></div>
+      <div class="dato libros"><span class="etq">Libros</span><b id="h-libros">0</b></div>
+    </div>
+    <canvas id="minimapa" width="220" height="220"></canvas>
+    <div id="avisos"></div>
+    <button id="btn-pausa" class="btn-redondo pausa" aria-label="Pausa">II</button>
+  </div>
+
+  <!-- Controles táctiles -->
+  <div id="tactil" hidden>
+    <div id="zona-joy"><div id="joy-base"><div id="joy-pomo"></div></div></div>
+    <button id="t-libro" class="t-btn grande">📕<small>Tirar</small></button>
+    <button id="t-saltar" class="t-btn">⤒<small>Saltar</small></button>
+    <button id="t-correr" class="t-btn">»<small>Sprint</small></button>
+    <button id="t-atras" class="t-btn chico">↶<small>Atrás</small></button>
+  </div>
+
+  <!-- Pantallas -->
+  <div id="pantalla" class="pantalla">
+    <div id="p-carga" class="panel centro">
+      <h1 class="titulo">La Construcción<br />del <em>Zombie</em></h1>
+      <p class="bajada">Cargando el microcentro…</p>
+      <div class="pista carga"><div id="b-carga" class="relleno"></div></div>
+    </div>
+
+    <div id="p-menu" class="panel centro" hidden>
+      <h1 class="titulo">La Construcción<br />del <em>Zombie</em></h1>
+      <p class="bajada">Estás en el microcentro de Mendoza. Te persiguen hordas de hombres de traje.<br />Llegá al escudo de la Plaza Independencia. Defendete a libro limpio.</p>
+      <div class="botones">
+        <button class="btn primario" data-ir="dificultad">Jugar</button>
+        <button class="btn" data-ir="ranking">Ranking</button>
+        <button class="btn" data-ir="ayuda">Cómo se juega</button>
+      </div>
+      <div class="opciones">
+        <label>Calidad
+          <select id="sel-calidad">
+            <option value="auto">Automática</option>
+            <option value="alta">Alta</option>
+            <option value="media">Media</option>
+            <option value="baja">Baja</option>
+          </select>
+        </label>
+        <button id="btn-sonido" class="btn chico">Sonido: sí</button>
+      </div>
+      <p class="legal">Parodia política. Personajes y situaciones ficticios.<br />Mapa: © colaboradores de <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> (ODbL).</p>
+    </div>
+
+    <div id="p-dificultad" class="panel centro" hidden>
+      <h2>Elegí la dificultad</h2>
+      <div class="dificultades">
+        <button class="tarjeta" data-dif="facil"><b>Fácil</b><span>Pocos perseguidores y lentos. Muchos libros.</span></button>
+        <button class="tarjeta" data-dif="normal"><b>Normal</b><span>La hora pico del microcentro.</span></button>
+        <button class="tarjeta" data-dif="dificil"><b>Difícil</b><span>Salió la marcha. Son muchos y corren como vos.</span></button>
+      </div>
+      <button class="btn chico" data-ir="menu">Volver</button>
+    </div>
+
+    <div id="p-ayuda" class="panel" hidden>
+      <h2>Cómo se juega</h2>
+      <div class="ayuda">
+        <div>
+          <h3>Objetivo</h3>
+          <p>Arrancás en una esquina del microcentro, a 5-7 cuadras de la plaza. Llegá al <b>escudo de Mendoza</b> de la Plaza Independencia (la flecha de arriba y el minimapa te guían).</p>
+          <h3>Perseguidores</h3>
+          <p>Si te agarran, te bajan la <b>energía</b>. Tirales el libro <i>La construcción del milagro</i> y se vuelven zombies inofensivos que deambulan leyendo. Los libros se acaban: recargá en las <b>pilas de libros</b> de kioscos y librerías.</p>
+          <h3>Acequias</h3>
+          <p>Saltalas. Si no, te caés adentro y perdés tiempo. Los de traje no saltan: tienen que ir hasta la esquina.</p>
+        </div>
+        <div>
+          <h3>Compu</h3>
+          <ul class="teclas">
+            <li><kbd>W A S D</kbd> / flechas: moverse</li>
+            <li><kbd>Shift</kbd>: sprint (gasta aguante)</li>
+            <li><kbd>Espacio</kbd>: saltar</li>
+            <li><kbd>Clic</kbd> / <kbd>E</kbd>: tirar libro</li>
+            <li><kbd>C</kbd>: mirar atrás</li>
+            <li><kbd>P</kbd> / <kbd>Esc</kbd>: pausa · <kbd>M</kbd>: sonido</li>
+          </ul>
+          <h3>Celular</h3>
+          <p>Joystick a la izquierda (empujalo hasta el borde para hacer sprint). Botones a la derecha para tirar, saltar y mirar atrás.</p>
+        </div>
+      </div>
+      <button class="btn" data-ir="menu">Volver</button>
+    </div>
+
+    <div id="p-ranking" class="panel" hidden>
+      <h2>Ranking</h2>
+      <div class="pestanas">
+        <button data-rk="facil">Fácil</button>
+        <button data-rk="normal" class="activa">Normal</button>
+        <button data-rk="dificil">Difícil</button>
+      </div>
+      <div id="rk-lista" class="rk-lista"></div>
+      <button class="btn" data-ir="volver-ranking">Volver</button>
+    </div>
+
+    <div id="p-intro" class="panel centro intro" hidden>
+      <p class="pre">Arrancás en</p>
+      <h2 id="intro-esquina"></h2>
+      <p id="intro-dist" class="bajada"></p>
+      <div id="intro-cuenta" class="cuenta">3</div>
+    </div>
+
+    <div id="p-pausa" class="panel centro" hidden>
+      <h2>Pausa</h2>
+      <div class="botones">
+        <button class="btn primario" data-accion="seguir">Seguir</button>
+        <button class="btn" data-accion="reiniciar">Reiniciar</button>
+        <button class="btn" data-accion="salir">Salir al menú</button>
+      </div>
+    </div>
+
+    <div id="p-fin" class="panel centro" hidden>
+      <h2 id="fin-titulo"></h2>
+      <p id="fin-sub" class="bajada"></p>
+      <div id="fin-stats" class="stats"></div>
+      <form id="fin-form" class="fin-form" hidden>
+        <label for="fin-apodo">Tu apodo para el ranking</label>
+        <div class="fila">
+          <input id="fin-apodo" maxlength="16" autocomplete="nickname" placeholder="Apodo" />
+          <button class="btn primario" type="submit">Subir</button>
+        </div>
+        <p id="fin-msj" class="msj"></p>
+      </form>
+      <div class="botones">
+        <button class="btn primario" data-accion="otra">Jugar de nuevo</button>
+        <button class="btn" data-ir="ranking">Ranking</button>
+        <button class="btn" data-accion="salir">Menú</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="rotar" hidden><div><p>Girá el celular para jugar acostado 📱↻</p><button id="rotar-igual" class="btn chico">Jugar igual</button></div></div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
