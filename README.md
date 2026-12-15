@@ -18,3 +18,7 @@ npm run mapa       # regenera public/mapa.json desde data-raw/osm.xml (requiere 
 - `tools/` preprocesamiento del mapa de OpenStreetMap.
 
 Mapa: © colaboradores de OpenStreetMap (ODbL).
+
+## Publicación
+
+El repo está conectado a Vercel (equipo TekTek): cada push a `main` se publica solo en https://juego.elqueleees.com.
