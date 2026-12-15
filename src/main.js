@@ -144,15 +144,20 @@ function ubicarCamaraMenu(dt) {
 }
 
 // ------------------------------------------------------------------ resolución dinámica
-let acum = 0, cuadros = 0, ratio = Math.min(devicePixelRatio, Q.ratio);
+// En modo automático, si la GPU no llega, primero se apagan los efectos más caros
+// (oclusión ambiental, después bloom) y recién después se baja la resolución.
+let acum = 0, cuadros = 0, ventanas = 0, ratio = Math.min(devicePixelRatio, Q.ratio);
 function resolucionDinamica(dt) {
   if (eleccion !== 'auto') return;
   acum += dt; cuadros++;
   if (acum < 2.5) return;
   const ms = (acum / cuadros) * 1000;
   acum = 0; cuadros = 0;
+  if (++ventanas <= 2) return; // ignora los primeros segundos (compilación de shaders)
   const max = Math.min(devicePixelRatio, Q.ratio);
   let nuevo = ratio;
+  if (ms > 40 && post.degradar()) return;
+  if (ms > 26 && ratio <= Math.min(max, 1) && post.degradar()) return;
   if (ms > 26) nuevo = Math.max(0.6, ratio - 0.2);
   else if (ms < 14 && ratio < max) nuevo = Math.min(max, ratio + 0.1);
   if (Math.abs(nuevo - ratio) > 0.01) {

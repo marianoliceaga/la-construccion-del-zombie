@@ -187,9 +187,17 @@ export class Escenario {
     M.lineaAmarilla = new THREE.MeshStandardMaterial({ map: tL.map, normalMap: tL.normalMap, roughnessMap: tL.roughnessMap, color: 0xe6b437, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 });
     const cCorteza = TX.lienzoCorteza();
     const tCo = TX.texDeCanvas(cCorteza);
-    M.corteza = new THREE.MeshStandardMaterial({ map: tCo, normalMap: PBR.normalDeCanvas(cCorteza, 3), roughness: 0.92, color: 0x9a9284 });
+    M.corteza = new THREE.MeshStandardMaterial({ map: tCo, normalMap: PBR.normalDeCanvas(cCorteza, 3), roughness: 0.92, color: 0xb0a898 });
+    // el mismo mesh lleva el núcleo opaco de la copa (aCopa = 1): verde oscuro, sin textura de corteza
+    M.corteza.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCopa;\nvarying float vCopa;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCopa = aCopa;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vCopa;')
+        .replace('#include <color_fragment>', '#include <color_fragment>\nif (vCopa > 0.5) diffuseColor.rgb = vec3(0.07, 0.1, 0.035);');
+    };
+    M.corteza.customProgramCacheKey = () => 'cortezaCopa';
     const tH = TX.texHojas(); tH.repeat.set(2, 2);
-    M.hojas = new THREE.MeshStandardMaterial({ map: tH, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85, color: 0xb8c890 });
+    M.hojas = new THREE.MeshStandardMaterial({ map: tH, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85, color: 0xb8c890, vertexColors: true });
     {
       // translucidez de las hojas a contraluz
       const sl = dirSol();
@@ -203,7 +211,6 @@ export class Escenario {
       };
       M.hojas.customProgramCacheKey = () => 'hojasTrans';
     }
-    M.copa = new THREE.MeshStandardMaterial({ color: 0x3d5a22, roughness: 1 });
     M.metal = new THREE.MeshStandardMaterial({ color: 0x2f3236, roughness: 0.45, metalness: 0.7 });
     M.foco = new THREE.MeshStandardMaterial({ color: 0xfff0d0, emissive: 0xffc070, emissiveIntensity: 2.2 });
     M.madera = new THREE.MeshStandardMaterial({ color: 0x7a5232, roughness: 0.8 });
@@ -622,71 +629,147 @@ export class Escenario {
 
   // ------------------------------------------------------------------ plátanos
   arboles() {
+    // Arbolado mendocino: moreras (casi la mitad), fresnos y plátanos, plantados en hilera sobre la acequia.
+    // Cada especie tiene su propio tronco con ramas y una copa armada con racimos de hojas.
     const r = TX.rng(99);
-    const blob = (detalle) => {
-      const g = new THREE.IcosahedronGeometry(1, detalle);
+    const det = this.calidad.nivel === 'baja' ? 0 : 1;
+    const racimo = (d, rr) => {
+      const g = new THREE.IcosahedronGeometry(1, d);
       const p = g.attributes.position;
+      const f1 = rr() * 6, f2 = rr() * 6;
       for (let i = 0; i < p.count; i++) {
         const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-        const n = 0.82 + 0.28 * Math.sin(x * 3.1 + y * 1.7) * Math.cos(z * 2.3 - y * 1.1) + 0.12 * Math.sin(x * 7 + z * 5);
+        const n = 0.8 + 0.25 * Math.sin(x * 3.3 + y * 1.9 + f1) * Math.cos(z * 2.7 - y * 1.3 + f2);
         p.setXYZ(i, x * n, y * n, z * n);
       }
-      g.computeVertexNormals();
       return g;
     };
-    const partes = [
-      [0, 9.2, 0, 4.4, 2.9, 4.4], [2.6, 8.4, 1.2, 2.8, 2.2, 2.8], [-2.4, 8.6, -1.4, 3.0, 2.3, 2.9], [0.6, 10.8, -1.8, 2.6, 2.0, 2.6], [-1.2, 8.0, 2.6, 2.6, 2.0, 2.4],
-    ];
-    const det = this.calidad.nivel === 'baja' ? 1 : 2;
-    const copa = mergeGeometries(partes.map(([x, y, z, sx, sy, sz]) => { const g = blob(det); g.scale(sx, sy, sz); g.translate(x, y, z); return g; }));
-    const nucleo = mergeGeometries(partes.slice(0, 3).map(([x, y, z, sx, sy, sz]) => { const g = blob(1); g.scale(sx * 0.8, sy * 0.78, sz * 0.8); g.translate(x, y, z); return g; }));
-    nucleo.deleteAttribute('uv');
-    const tronco = new THREE.CylinderGeometry(0.24, 0.36, 6.5, 8, 4);
-    tronco.translate(0, 3.25, 0);
-    const pt = tronco.attributes.position;
-    for (let i = 0; i < pt.count; i++) { const y = pt.getY(i); pt.setX(i, pt.getX(i) + Math.sin(y * 0.6) * 0.12); }
-    const ramas = [];
-    for (let k = 0; k < 4; k++) {
-      const rm = new THREE.CylinderGeometry(0.1, 0.18, 4.2, 6);
-      rm.translate(0, 2.1, 0);
-      rm.rotateZ(0.55 + k * 0.08);
-      rm.rotateY((k * PI) / 2 + 0.4);
-      rm.translate(0, 5.2, 0);
-      ramas.push(rm);
-    }
-    const geoTronco = mergeGeometries([tronco, ...ramas]);
-    geoTronco.computeVertexNormals();
+    const Y = new THREE.Vector3(0, 1, 0), qq = new THREE.Quaternion();
+    const rama = (a, b, r0, r1, seg = 6) => {
+      const v = new THREE.Vector3().subVectors(b, a), L = v.length();
+      const g = new THREE.CylinderGeometry(r1, r0, L, seg, 3).toNonIndexed();
+      g.translate(0, L / 2, 0);
+      qq.setFromUnitVectors(Y, v.normalize());
+      g.applyQuaternion(qq); g.translate(a.x, a.y, a.z);
+      return g;
+    };
+    const conAtributo = (g, v) => { g.setAttribute('aCopa', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count).fill(v), 1)); return g; };
 
+    const ESPECIES = [
+      // morera podada: fuste corto, ramas abiertas en paraguas, copa ancha y densa, verde claro
+      { fuste: 2.9, ramas: 4, abre: 1.05, copa: [7.2, 5.6, 3.0], n: 30, tam: [1.25, 1.9], hsl: [0.225, 0.52, 0.5], corteza: 0x9a8b78, grosor: 0.4 },
+      // fresno: copa ovalada más alta y aireada, verde más oscuro
+      { fuste: 4.0, ramas: 3, abre: 0.5, copa: [9.4, 3.9, 4.3], n: 24, tam: [1.05, 1.6], hsl: [0.27, 0.42, 0.4], corteza: 0x8c877d, grosor: 0.32 },
+      // plátano: tronco alto y claro, copa grande, hoja verde amarillenta
+      { fuste: 4.8, ramas: 4, abre: 0.7, copa: [11.0, 5.4, 4.6], n: 32, tam: [1.3, 2.1], hsl: [0.19, 0.46, 0.52], corteza: 0xc9c6aa, grosor: 0.38 },
+    ];
+    const geos = ESPECIES.map((E, ie) => {
+      const rr = TX.rng(311 + ie * 17);
+      const [cy, rh, rv] = E.copa;
+      // tronco + ramas principales + secundarias
+      const partes = [];
+      const base = new THREE.Vector3(0, 0, 0), horq = new THREE.Vector3(0.15, E.fuste, -0.1);
+      partes.push(rama(base, horq, E.grosor, E.grosor * 0.75, 9));
+      const puntas = [];
+      for (let k = 0; k < E.ramas; k++) {
+        const a = (k / E.ramas) * PI * 2 + rr() * 0.6;
+        const fin = new THREE.Vector3(Math.cos(a) * rh * 0.55 * E.abre, cy - rv * 0.15 + rr() * rv * 0.4, Math.sin(a) * rh * 0.55 * E.abre);
+        const medio = horq.clone().lerp(fin, 0.5); medio.y += 0.4;
+        partes.push(rama(horq, medio, E.grosor * 0.62, E.grosor * 0.42));
+        partes.push(rama(medio, fin, E.grosor * 0.42, E.grosor * 0.18));
+        puntas.push(fin);
+        for (let j = 0; j < 2; j++) {
+          const b = new THREE.Vector3(fin.x + (rr() - 0.5) * rh * 0.6, fin.y + rr() * rv * 0.5, fin.z + (rr() - 0.5) * rh * 0.6);
+          partes.push(rama(medio.clone().lerp(fin, 0.6), b, E.grosor * 0.2, E.grosor * 0.07, 5));
+        }
+      }
+      const madera = mergeGeometries(partes.map((g) => { g.deleteAttribute('uv'); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2).map((_, i) => (i % 2 ? g.attributes.position.getY(i >> 1) * 0.35 : (Math.atan2(g.attributes.position.getZ(i >> 1), g.attributes.position.getX(i >> 1)) / PI) * 0.5 + 0.5)), 2)); return conAtributo(g, 0); }));
+      // núcleo opaco de la copa (da sombra y cuerpo)
+      const nuc = racimo(1, rr); nuc.scale(rh * 0.5, rv * 0.38, rh * 0.5); nuc.translate(0, cy + rv * 0.08, 0);
+      const tronco = mergeGeometries([madera, conAtributo(nuc, 1)]);
+      tronco.computeVertexNormals();
+
+      // racimos de hojas dentro de la envolvente de la copa
+      const lr = [];
+      const c = new THREE.Vector3(0, cy, 0), tmp = new THREE.Vector3(), rot = new THREE.Euler();
+      for (let i = 0; i < E.n; i++) {
+        let dx, dy, dz, l;
+        do { dx = rr() * 2 - 1; dy = rr() * 2 - 1; dz = rr() * 2 - 1; l = dx * dx + dy * dy + dz * dz; } while (l > 1 || l < 0.02);
+        l = Math.sqrt(l);
+        const f = (0.62 + 0.38 * Math.sqrt(rr())) / l;
+        dx *= f; dy *= f; dz *= f;
+        if (dy < -0.35) dy = -0.35 + (dy + 0.35) * 0.4; // la copa es más chata abajo
+        const s = E.tam[0] + rr() * (E.tam[1] - E.tam[0]);
+        const g = racimo(det, rr);
+        g.scale(s, s * 0.78, s);
+        rot.set((rr() - 0.5) * 0.8, rr() * PI * 2, (rr() - 0.5) * 0.8);
+        g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(rot));
+        g.translate(dx * rh, cy + dy * rv, dz * rh);
+        g.computeVertexNormals();
+        // normales mezcladas con las de la copa (sombreado suave de conjunto) + oclusión interna
+        const P = g.attributes.position, N = g.attributes.normal;
+        const col = new Float32Array(P.count * 3);
+        const tinte = 0.9 + rr() * 0.2, verdor = 0.94 + rr() * 0.12;
+        for (let k = 0; k < P.count; k++) {
+          tmp.set((P.getX(k) - c.x) / rh, (P.getY(k) - c.y) / rv, (P.getZ(k) - c.z) / rh);
+          const dist = Math.min(1.2, tmp.length());
+          tmp.normalize();
+          const nx = N.getX(k) * 0.4 + tmp.x * 0.6, ny = N.getY(k) * 0.4 + tmp.y * 0.6, nz = N.getZ(k) * 0.4 + tmp.z * 0.6;
+          const nl = Math.hypot(nx, ny, nz) || 1;
+          N.setXYZ(k, nx / nl, ny / nl, nz / nl);
+          const ao = Math.min(1.08, Math.max(0.42, 0.3 + 0.5 * dist + 0.22 * (tmp.y * 0.5 + 0.5)));
+          col[k * 3] = ao * tinte; col[k * 3 + 1] = ao * tinte * verdor; col[k * 3 + 2] = ao * tinte;
+        }
+        g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+        lr.push(g);
+      }
+      const hojas = mergeGeometries(lr);
+      return { tronco, hojas };
+    });
+
+    // especie por tramo de cuadra (las calles mendocinas suelen tener una especie dominante)
+    const especie = (x, y) => {
+      const h = Math.abs(Math.sin(Math.floor(x / 75) * 127.1 + Math.floor(y / 75) * 311.7) * 43758.5453) % 1;
+      const mezcla = r();
+      const v = mezcla < 0.18 ? r() : h;
+      return v < 0.5 ? 0 : v < 0.8 ? 1 : 2;
+    };
     const porChunk = new Map();
     for (const t of this.mapa.trees) {
       const c = this.chunk(t[0], t[1]);
       let a = porChunk.get(c);
-      if (!a) { a = []; porChunk.set(c, a); }
-      a.push(t);
+      if (!a) { a = [[], [], []]; porChunk.set(c, a); }
+      a[especie(t[0], t[1])].push(t);
     }
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), e = new THREE.Euler();
-    const cc = new THREE.Color();
+    const cc = new THREE.Color(), ct = new THREE.Color();
     const sombraArboles = this.calidad.sombraArboles;
-    for (const [c, lista] of porChunk) {
-      const n = lista.length;
-      const iC = new THREE.InstancedMesh(copa, this.M.hojas, n);
-      const iN = new THREE.InstancedMesh(nucleo, this.M.copa, n);
-      const iT = new THREE.InstancedMesh(geoTronco, this.M.corteza, n);
-      lista.forEach((t, k) => {
-        const sc = t[2];
-        e.set(0, r() * PI * 2, 0); q.setFromEuler(e);
-        p.set(t[0], 0.2, -t[1]);
-        s.set(sc, sc * (0.9 + r() * 0.2), sc);
-        m4.compose(p, q, s);
-        iC.setMatrixAt(k, m4); iN.setMatrixAt(k, m4); iT.setMatrixAt(k, m4);
-        cc.setHSL(0.21 + r() * 0.06, 0.45 + r() * 0.2, 0.55 + r() * 0.15);
-        iC.setColorAt(k, cc);
+    for (const [c, listas] of porChunk) {
+      listas.forEach((lista, ie) => {
+        const n = lista.length;
+        if (!n) return;
+        const E = ESPECIES[ie], G = geos[ie];
+        const iC = new THREE.InstancedMesh(G.hojas, this.M.hojas, n);
+        const iT = new THREE.InstancedMesh(G.tronco, this.M.corteza, n);
+        lista.forEach((t, k) => {
+          const sc = t[2];
+          e.set((r() - 0.5) * 0.06, r() * PI * 2, (r() - 0.5) * 0.06); q.setFromEuler(e);
+          p.set(t[0], 0.2, -t[1]);
+          s.set(sc * (0.9 + r() * 0.2), sc * (0.88 + r() * 0.24), sc * (0.9 + r() * 0.2));
+          m4.compose(p, q, s);
+          iC.setMatrixAt(k, m4); iT.setMatrixAt(k, m4);
+          cc.setHSL(E.hsl[0] + (r() - 0.5) * 0.03, E.hsl[1] + (r() - 0.5) * 0.12, E.hsl[2] + (r() - 0.5) * 0.1);
+          iC.setColorAt(k, cc);
+          ct.setHex(E.corteza).multiplyScalar(0.9 + r() * 0.2);
+          iT.setColorAt(k, ct);
+        });
+        for (const im of [iC, iT]) { im.computeBoundingSphere(); im.receiveShadow = true; c.grupo.add(im); }
+        (c.menores ||= []).push(iC, iT);
+        iT.castShadow = sombraArboles;
       });
-      for (const im of [iC, iN, iT]) { im.computeBoundingSphere(); im.receiveShadow = true; c.grupo.add(im); }
-      (c.menores ||= []).push(iC, iN, iT);
-      iN.castShadow = sombraArboles; iT.castShadow = sombraArboles;
     }
   }
+
 
   // ------------------------------------------------------------------ faroles
   faroles() {
@@ -852,19 +935,33 @@ export class Escenario {
       (() => { const g = new THREE.BoxGeometry(0.08, 0.45, 0.45); g.translate(-0.8, 0.22, 0); return g; })(),
       (() => { const g = new THREE.BoxGeometry(0.08, 0.45, 0.45); g.translate(0.8, 0.22, 0); return g; })(),
     ]);
-    const cantero = new THREE.BoxGeometry(1.7, 0.6, 1.7); cantero.translate(0, 0.3, 0);
-    const planta = new THREE.IcosahedronGeometry(0.75, 1); planta.scale(1, 0.7, 1); planta.translate(0, 0.85, 0);
+    // macetero de la peatonal Sarmiento revestido en mosaico (trencadís)
+    const cantero = new THREE.CylinderGeometry(0.9, 0.82, 0.62, 28, 1, true); cantero.translate(0, 0.31, 0);
+    const borde = new THREE.TorusGeometry(0.88, 0.07, 6, 28); borde.rotateX(PI / 2); borde.translate(0, 0.62, 0);
+    const tierra = new THREE.CircleGeometry(0.86, 24); tierra.rotateX(-PI / 2); tierra.translate(0, 0.56, 0);
+    const rp = TX.rng(5);
+    const planta = mergeGeometries([0, 1, 2, 3, 4].map((k) => {
+      const g = new THREE.IcosahedronGeometry(0.42 + rp() * 0.2, 1);
+      const a = k * 1.3;
+      g.translate(Math.cos(a) * 0.35 * (k ? 1 : 0), 0.85 + rp() * 0.35, Math.sin(a) * 0.35 * (k ? 1 : 0));
+      return g;
+    }));
     const b0 = [], b1 = [], b2 = [];
     for (const [x, y, ang, tipo] of this.mapa.bancos) {
       const suelo = this.m2.tipo(x, y) === T.ASFALTO ? 0.03 : 0.2;
       const it = [x, y, ang, suelo];
       (tipo === 0 ? b0 : tipo === 1 ? b1 : b2).push(it);
     }
-    const mCant = new THREE.MeshStandardMaterial({ color: 0xb8a48a, roughness: 0.9 });
-    const mPlanta = new THREE.MeshStandardMaterial({ color: 0x4f7a2c, roughness: 1 });
+    const tMos = TX.texDeCanvas(TX.lienzoMosaico()); tMos.repeat.set(1, 1);
+    const mCant = new THREE.MeshStandardMaterial({ map: tMos, roughness: 0.35, metalness: 0, side: THREE.DoubleSide });
+    const mBorde = new THREE.MeshStandardMaterial({ color: 0xcfc8b8, roughness: 0.6 });
+    const mTierra = new THREE.MeshStandardMaterial({ color: 0x3a2c20, roughness: 1 });
+    const mPlanta = new THREE.MeshStandardMaterial({ map: this.M.hojas.map, alphaTest: 0.4, side: THREE.DoubleSide, color: 0x9fc070, roughness: 0.85 });
     this.instanciar(b0, banco, this.M.madera, true);
     this.instanciar(b2, banco, this.M.madera, true);
     this.instanciar(b1, cantero, mCant, true);
+    this.instanciar(b1, borde, mBorde, false);
+    this.instanciar(b1, tierra, mTierra, false);
     this.instanciar(b1, planta, mPlanta, false);
   }
 

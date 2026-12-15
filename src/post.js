@@ -119,6 +119,15 @@ export class Post {
     this.grado.uniforms.uRes.value.set(d.x, d.y);
   }
 
+  // apaga el efecto más caro que siga activo; devuelve false si no queda nada por apagar
+  degradar() {
+    for (const k of ['ao', 'bloom']) {
+      const pase = this[k];
+      if (pase && pase.enabled) { pase.enabled = false; console.info(`[calidad] rendimiento bajo: se desactiva ${k}`); return true; }
+    }
+    return false;
+  }
+
   render(dt) {
     if (!this.activo) { this.renderer.render(this.scene, this.camara); return; }
     this.grado.uniforms.uTiempo.value += dt;

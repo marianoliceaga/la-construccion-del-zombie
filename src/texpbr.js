@@ -244,10 +244,61 @@ export function adoquinPlaza(n = 1024) {
   return L.texturas({ fuerza: 3 });
 }
 
-// ---------------------------------------------------------------- peatonal Sarmiento: granito gris con guardas rojizas
+// ---------------------------------------------------------------- peatonal Sarmiento: adoquines de hormigón en espina de pez
+// textura = 2,4 m; adoquín de 20 x 10 cm. Grises con alguna pieza rojiza/ocre y el desgaste del tránsito peatonal.
 export function peatonal(n = 1024) {
-  const g = granitico(n, { seed: 41, tonos: ['#9d9a97', '#a6a39f', '#94918e'], chips: ['#e8e6e2', '#262524', '#8a6c5a', '#77736f'], lado: 4, hojas: false });
-  return g;
+  const r = rng(41), { ruido, fbm } = crearRuido(43);
+  const L = new Capa(n);
+  const U = 24, px = n / U; // unidades de 10 cm
+  const tonos = ['#9c9892', '#a5a19a', '#928e88', '#aaa49c', '#97938c'].map(hex);
+  const rojos = ['#8a5446', '#94604c', '#a3825e'].map(hex);
+  const piezas = new Map();
+  const pieza = (id) => {
+    let p = piezas.get(id);
+    if (!p) {
+      const esp = r();
+      p = { c: esp < 0.035 ? rojos[(r() * rojos.length) | 0] : tonos[(r() * tonos.length) | 0], v: (r() - 0.5) * 0.06, ax: (r() - 0.5) * 0.6, ay: (r() - 0.5) * 0.6, rota: r() < 0.025 };
+      piezas.set(id, p);
+    }
+    return p;
+  };
+  const OPC = [[0, 0, 0], [1, 0, 0], [0, 1, 1], [0, 2, 1]]; // (a, c, vertical)
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const i = y * n + x, u = x / n, v = y / n;
+    const fx = x / px, fy = y / px;
+    const ci = Math.floor(fx), cj = Math.floor(fy);
+    const d = ci - cj;
+    let t = 0, sId = 0, vert = 0, a0 = 0, c0 = 0;
+    for (const [a, c, ve] of OPC) {
+      if ((((d - a + c) % 4) + 4) % 4 === 0) { sId = (d - a + c) / 4; t = ci - 2 * sId - a; vert = ve; a0 = a; c0 = c; break; }
+    }
+    // coordenadas locales dentro del adoquín
+    const ox = t + 2 * sId, oy = t - 2 * sId;
+    const lx = fx - ox, ly = fy - oy - (vert ? 1 : 0);
+    const W = vert ? 1 : 2, H = vert ? 2 : 1;
+    const mm = Math.floor(t / 12), id = ((t - 12 * mm) * 12 + ((((sId - 6 * mm) % 12) + 12) % 12)) * 2 + vert; // periódico con la textura
+    const p = pieza(id);
+    const borde = Math.min(lx, ly, W - lx, H - ly) * px;
+    const junta = borde < 1.6 * n / 1024;
+    const bisel = sstep(1.5, 6 * n / 1024, borde);
+    const gr = ruido(u * 300, v * 300, 300);
+    const mug = fbm(u, v, 5, 4);
+    const paso = fbm(u + 0.37, v, 3, 3); // zonas pulidas por el paso
+    let c = [p.c[0] + p.v + (gr - 0.5) * 0.08, p.c[1] + p.v + (gr - 0.5) * 0.08, p.c[2] + p.v + (gr - 0.5) * 0.07];
+    c = mezclar(c, hex('#5d5750'), sstep(0.5, 0.85, mug) * 0.25 + (1 - bisel) * 0.3);
+    if (p.rota) c = mezclar(c, hex('#4d4943'), 0.25);
+    if (junta) c = mezclar(c, hex('#77705f'), 0.85);
+    L.col[i * 3] = c[0]; L.col[i * 3 + 1] = c[1]; L.col[i * 3 + 2] = c[2];
+    L.alt[i] = junta ? -0.6 : bisel * 0.35 + ((lx / W - 0.5) * p.ax + (ly / H - 0.5) * p.ay) * 0.5 + gr * 0.15 + (p.rota ? -0.3 : 0);
+    L.rug[i] = junta ? 1 : 0.86 - sstep(0.45, 0.75, paso) * 0.18 + (mug - 0.5) * 0.1;
+  }
+  // chicles y manchas
+  for (let k = 0; k < 140; k++) {
+    const tono = 0.45 + r() * 0.25;
+    L.disco(r() * n, r() * n, 2 + r() * 4, (j, w) => { const f = Math.min(1, w * 2.5) * 0.6; for (let q = 0; q < 3; q++) L.col[j * 3 + q] = L.col[j * 3 + q] * (1 - f) + tono * 0.55 * f; L.alt[j] += 0.15 * w; });
+  }
+  for (let k = 0; k < 10; k++) L.disco(r() * n, r() * n, 25 + r() * 45, (j, w) => { for (let q = 0; q < 3; q++) L.col[j * 3 + q] *= 1 - w * 0.12; L.rug[j] -= w * 0.15; });
+  return L.texturas({ fuerza: 3 });
 }
 
 // ---------------------------------------------------------------- hormigón (cordones, acequias, pilares)
