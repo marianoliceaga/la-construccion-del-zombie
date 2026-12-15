@@ -29,6 +29,10 @@ vec3 perturbar(vec3 sp, vec3 n, float h, float fd){
   vec3 r1 = cross(sy, n), r2 = cross(n, sx);
   float det = dot(sx, r1) * fd;
   vec3 g = sign(det) * (dh.x * r1 + dh.y * r2);
+  // en bordes más finos que un píxel la derivada salta por bloques de 2x2 y deja líneas punteadas:
+  // se limita la inclinación de la normal (~30°)
+  float lg = length(g), lim = 0.55 * abs(det);
+  g *= lg > lim ? lim / lg : 1.0;
   return normalize(abs(det) * n - g);
 }
 // Interior de un ambiente visto a través del vidrio.

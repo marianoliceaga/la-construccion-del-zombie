@@ -689,14 +689,17 @@ export class Escenario {
       // tronco + ramas principales + secundarias
       const partes = [];
       const base = new THREE.Vector3(0, 0, 0), horq = new THREE.Vector3(0.15, E.fuste, -0.1);
-      partes.push(rama(base, horq, E.grosor, E.grosor * 0.75, 9));
+      // tronco con ensanche en la base (raíces) y algo de torsión
+      const cuello = new THREE.Vector3(0.03, 0.55, -0.02);
+      partes.push(rama(base, cuello, E.grosor * 1.5, E.grosor, 14));
+      partes.push(rama(cuello, horq, E.grosor, E.grosor * 0.75, 14));
       const puntas = [];
       for (let k = 0; k < E.ramas; k++) {
         const a = (k / E.ramas) * PI * 2 + rr() * 0.6;
         const fin = new THREE.Vector3(Math.cos(a) * rh * 0.55 * E.abre, cy - rv * 0.15 + rr() * rv * 0.4, Math.sin(a) * rh * 0.55 * E.abre);
         const medio = horq.clone().lerp(fin, 0.5); medio.y += 0.4;
-        partes.push(rama(horq, medio, E.grosor * 0.62, E.grosor * 0.42));
-        partes.push(rama(medio, fin, E.grosor * 0.42, E.grosor * 0.18));
+        partes.push(rama(horq, medio, E.grosor * 0.62, E.grosor * 0.42, 10));
+        partes.push(rama(medio, fin, E.grosor * 0.42, E.grosor * 0.18, 8));
         puntas.push(fin);
         for (let j = 0; j < 2; j++) {
           const b = new THREE.Vector3(fin.x + (rr() - 0.5) * rh * 0.6, fin.y + rr() * rv * 0.5, fin.z + (rr() - 0.5) * rh * 0.6);
@@ -706,8 +709,9 @@ export class Escenario {
       const madera = mergeGeometries(partes.map((g) => { g.deleteAttribute('uv'); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2).map((_, i) => (i % 2 ? g.attributes.position.getY(i >> 1) * 0.35 : (Math.atan2(g.attributes.position.getZ(i >> 1), g.attributes.position.getX(i >> 1)) / PI) * 0.5 + 0.5)), 2)); return conAtributo(g, 0); }));
       // núcleo opaco de la copa (da sombra y cuerpo)
       const nuc = racimo(1, rr); nuc.scale(rh * 0.68, rv * 0.55, rh * 0.68); nuc.translate(0, cy, 0);
+      nuc.computeVertexNormals();
+      // las ramas conservan las normales suaves del cilindro (recalcularlas después de unir las deja facetadas)
       const tronco = mergeGeometries([madera, conAtributo(nuc, 1)]);
-      tronco.computeVertexNormals();
 
       // racimos de hojas dentro de la envolvente de la copa (versión cercana y versión liviana para lejos)
       const lr = [], lrLejos = [];

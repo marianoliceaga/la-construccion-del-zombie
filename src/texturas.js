@@ -110,19 +110,52 @@ export function texPasto() {
 export function texDeCanvas(c) { return tex(c); }
 export function texCorteza() { return tex(lienzoCorteza()); }
 export function lienzoCorteza() {
-  // corteza de plátano: manchas claras y verdosas
+  // corteza: placas verticales separadas por grietas sinuosas (morera, fresno) con algunas
+  // manchas lisas de plátano; el color de cada especie lo pone el tinte de la instancia
   const r = rng(41);
-  const [c, x] = lienzo(256);
-  x.fillStyle = '#a49a7e'; x.fillRect(0, 0, 256, 256);
-  const cols = ['#d8d2b4', '#8f8a62', '#6f6a4c', '#c7bd95', '#9aa07a', '#e4dcc0'];
+  const N = 512;
+  const [c, x] = lienzo(N);
+  x.fillStyle = '#a39a86'; x.fillRect(0, 0, N, N);
+  // variación de tono en placas grandes
+  for (let i = 0; i < 90; i++) {
+    x.globalAlpha = 0.18 + r() * 0.2;
+    x.fillStyle = ['#b8b09a', '#8e8573', '#9d9a80', '#c4bba2', '#857b69'][(r() * 5) | 0];
+    const cx = r() * N, cy = r() * N, w = 14 + r() * 40, h = 40 + r() * 120;
+    for (const dx of [-N, 0, N]) for (const dy of [-N, 0, N]) {
+      x.beginPath(); x.ellipse(cx + dx, cy + dy, w, h, (r() - 0.5) * 0.2, 0, 7); x.fill();
+    }
+  }
+  // grietas: líneas verticales sinuosas que se bifurcan, oscuras con un borde claro
+  const grieta = (x0, ancho) => {
+    let px = x0, py = -20;
+    const puntos = [[px, py]];
+    while (py < N + 20) { py += 10 + r() * 16; px += (r() - 0.5) * 9; puntos.push([px, py]); }
+    for (const dx of [-N, 0, N]) {
+      x.globalAlpha = 0.35; x.strokeStyle = '#d6ceb6'; x.lineWidth = ancho + 2.5;
+      x.beginPath(); puntos.forEach(([u, v], k) => (k ? x.lineTo(u + dx + 1.5, v) : x.moveTo(u + dx + 1.5, v))); x.stroke();
+      x.globalAlpha = 0.85; x.strokeStyle = '#3a3329'; x.lineWidth = ancho;
+      x.beginPath(); puntos.forEach(([u, v], k) => (k ? x.lineTo(u + dx, v) : x.moveTo(u + dx, v))); x.stroke();
+    }
+  };
+  x.lineJoin = 'round'; x.lineCap = 'round';
+  for (let i = 0; i < 34; i++) grieta(r() * N, 1.5 + r() * 3.5);
+  // fisuras horizontales cortas entre placas
+  x.strokeStyle = '#4a4134';
   for (let i = 0; i < 160; i++) {
-    x.globalAlpha = 0.5 + r() * 0.5;
-    x.fillStyle = cols[(r() * cols.length) | 0];
-    x.beginPath();
-    const cx = r() * 256, cy = r() * 256;
-    x.moveTo(cx, cy);
-    for (let k = 0; k < 7; k++) x.lineTo(cx + (r() - 0.5) * 50, cy + (r() - 0.5) * 70);
-    x.fill();
+    x.globalAlpha = 0.5; x.lineWidth = 1 + r() * 1.5;
+    const px = r() * N, py = r() * N, l = 4 + r() * 12;
+    x.beginPath(); x.moveTo(px, py); x.lineTo(px + l, py + (r() - 0.5) * 4); x.stroke();
+  }
+  // manchas lisas (plátano) y líquenes
+  for (let i = 0; i < 18; i++) {
+    x.globalAlpha = 0.25 + r() * 0.2;
+    x.fillStyle = ['#dcd6bc', '#b9b48e', '#cfc8a8'][(r() * 3) | 0];
+    x.beginPath(); x.ellipse(r() * N, r() * N, 10 + r() * 26, 14 + r() * 34, r() * 3, 0, 7); x.fill();
+  }
+  for (let i = 0; i < 260; i++) {
+    x.globalAlpha = 0.4 + r() * 0.4;
+    x.fillStyle = ['#a8ad7a', '#c9c7a0', '#7d8a5a'][(r() * 3) | 0];
+    x.beginPath(); x.arc(r() * N, r() * N, 0.8 + r() * 2.2, 0, 7); x.fill();
   }
   x.globalAlpha = 1;
   return c;
