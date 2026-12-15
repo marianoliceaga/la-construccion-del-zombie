@@ -580,7 +580,7 @@ export function peatonalSarmiento(esc) {
     g.translate(x, H + (borde ? 0.0 : 0.55) + r() * 0.2, z);
     racimos.push(g);
   }
-  const mHoja = new THREE.MeshStandardMaterial({ map: M.hojas.map, alphaTest: 0.4, side: THREE.DoubleSide, color: 0xb6d27a, roughness: 0.85 });
+  const mHoja = new THREE.MeshStandardMaterial({ map: M.hojasPlanta, alphaTest: 0.4, side: THREE.DoubleSide, color: 0xb6d27a, roughness: 0.85 });
   const mh = new THREE.Mesh(mergeGeometries(racimos), mHoja); mh.castShadow = true; grupo.add(mh);
   esc.scene.add(grupo);
   esc.sinAO.push(mh);
