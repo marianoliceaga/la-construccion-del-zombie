@@ -155,6 +155,71 @@ export function texHojas() {
   return tex(c);
 }
 
+// Ramillete de hojas para las copas: ramitas que salen de abajo al centro, hojas ovadas con nervadura y luz,
+// recortado con transparencia (cada racimo de la copa son 3 planos cruzados con esta textura)
+export function texRamillete() {
+  const r = rng(77);
+  const N = 512;
+  const [c, x] = lienzo(N);
+  x.clearRect(0, 0, N, N);
+  const base = [N / 2, N - 8];
+  // ramitas
+  x.lineCap = 'round';
+  const ramas = [];
+  for (let k = 0; k < 9; k++) {
+    let a = -Math.PI / 2 + (k - 4) * 0.27 + (r() - 0.5) * 0.18;
+    let px = base[0], py = base[1];
+    const L = N * (0.62 + r() * 0.3), pasos = 14;
+    x.strokeStyle = '#4b3b2a';
+    for (let i = 0; i < pasos; i++) {
+      const nx = px + Math.cos(a) * L / pasos, ny = py + Math.sin(a) * L / pasos;
+      x.lineWidth = 5 * (1 - i / pasos) + 1;
+      x.beginPath(); x.moveTo(px, py); x.lineTo(nx, ny); x.stroke();
+      px = nx; py = ny; a += (r() - 0.5) * 0.16;
+      if (i > 2) ramas.push([px, py, a]);
+    }
+  }
+  const tonos = [[82, 118, 40], [96, 132, 46], [70, 104, 34], [110, 142, 52], [88, 124, 38], [62, 92, 30], [120, 148, 58]];
+  const hoja = (cx, cy, ang, lar) => {
+    const t = tonos[(r() * tonos.length) | 0];
+    const k = 0.8 + r() * 0.35;
+    const an = lar * (0.45 + r() * 0.15);
+    x.save(); x.translate(cx, cy); x.rotate(ang);
+    const g = x.createLinearGradient(0, -an, 0, an);
+    g.addColorStop(0, `rgb(${t[0] * k * 1.18 | 0},${t[1] * k * 1.15 | 0},${t[2] * k | 0})`);
+    g.addColorStop(1, `rgb(${t[0] * k * 0.72 | 0},${t[1] * k * 0.75 | 0},${t[2] * k * 0.7 | 0})`);
+    x.fillStyle = g;
+    x.beginPath();
+    x.moveTo(0, 0);
+    x.bezierCurveTo(lar * 0.3, -an, lar * 0.8, -an * 0.6, lar, 0);
+    x.bezierCurveTo(lar * 0.8, an * 0.6, lar * 0.3, an, 0, 0);
+    x.fill();
+    // nervadura central
+    x.strokeStyle = `rgba(${Math.min(255, t[0] * 1.6) | 0},${Math.min(255, t[1] * 1.45) | 0},${t[2] * 1.2 | 0},0.55)`;
+    x.lineWidth = 1;
+    x.beginPath(); x.moveTo(lar * 0.05, 0); x.lineTo(lar * 0.85, 0); x.stroke();
+    x.restore();
+  };
+  // hojas a lo largo de las ramitas, alternadas
+  for (const [px, py, a] of ramas) {
+    for (const lado of [-1, 1]) {
+      if (r() < 0.15) continue;
+      hoja(px, py, a + lado * (0.6 + r() * 0.5), 22 + r() * 18);
+    }
+  }
+  // relleno: hojas sueltas dentro del óvalo, más ralas en el borde
+  for (let i = 0; i < 520; i++) {
+    const u = r() * 2 - 1, v = r() * 2 - 1;
+    const d = u * u + v * v;
+    if (d > 1 || r() < d * 0.75) continue;
+    const px = N / 2 + u * N * 0.43, py = N * 0.47 + v * N * 0.43;
+    const a = Math.atan2(py - base[1], px - base[0]) + (r() - 0.5) * 1.6;
+    hoja(px, py, a, 20 + r() * 18);
+  }
+  const t = tex(c, { repeat: false });
+  return t;
+}
+
 export function texFlores(colores, fondo = '#2f4a1c', seed = 61) {
   const r = rng(seed);
   const [c, x] = lienzo(256);
