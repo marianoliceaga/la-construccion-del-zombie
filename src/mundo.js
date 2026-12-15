@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import * as TX from './texturas.js';
+import * as PBR from './texpbr.js';
+import { FACHADA_COMUN, fachadaFrag } from './fachada.js';
+import * as DET from './detalles.js';
 import { T } from './colision.js';
 
 const CH = 160; // tamaño de chunk (m)
@@ -12,6 +15,47 @@ export const SOL = { azimut: 246, elevacion: 13 };
 export function dirSol() {
   const az = THREE.MathUtils.degToRad(SOL.azimut), el = THREE.MathUtils.degToRad(SOL.elevacion);
   return new THREE.Vector3(Math.cos(el) * Math.sin(az), Math.sin(el), -Math.cos(el) * Math.cos(az)).normalize();
+}
+
+// Niebla atmosférica: densidad que cae con la altura y tinte cálido hacia el sol
+// (perspectiva aérea). Reemplaza los chunks de niebla de three para todos los materiales.
+function instalarNiebla(sol, colSol, densidad, caida) {
+  const v3 = (v) => `vec3(${v.x.toFixed(4)}, ${v.y.toFixed(4)}, ${v.z.toFixed(4)})`;
+  const c3 = (c) => `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`;
+  const SC = THREE.ShaderChunk;
+  SC.fog_pars_vertex = '#ifdef USE_FOG\n varying float vFogDepth;\n varying vec3 vFogView;\n#endif';
+  SC.fog_vertex = '#ifdef USE_FOG\n vFogDepth = - mvPosition.z;\n vFogView = mvPosition.xyz;\n#endif';
+  SC.fog_pars_fragment = `#ifdef USE_FOG
+ uniform vec3 fogColor;
+ varying float vFogDepth;
+ varying vec3 vFogView;
+ #ifdef FOG_EXP2
+  uniform float fogDensity;
+ #else
+  uniform float fogNear;
+  uniform float fogFar;
+ #endif
+#endif`;
+  SC.fog_fragment = `#ifdef USE_FOG
+ {
+  vec3 fW = transpose(mat3(viewMatrix)) * vFogView;
+  float fd = length(fW);
+  vec3 fdir = fW / max(fd, 1e-3);
+  float kk = fd * fdir.y * ${caida.toFixed(4)};
+  float tt = abs(kk) > 1e-4 ? (1.0 - exp(-kk)) / kk : 1.0;
+  float opt = ${densidad.toFixed(5)} * exp(-max(cameraPosition.y, 0.0) * ${caida.toFixed(4)}) * fd * tt;
+  #ifdef FOG_EXP2
+   float lejos = 0.0;
+  #else
+   float lejos = smoothstep(fogNear, fogFar, fd);
+  #endif
+  float fogFactor = max(1.0 - exp(-opt), lejos);
+  float sunA = max(dot(fdir, ${v3(sol)}), 0.0);
+  vec3 fc = mix(fogColor, ${c3(colSol)}, pow(sunA, 5.0) * 0.85);
+  fc *= 1.0 - 0.18 * clamp(fdir.y * 3.0, 0.0, 1.0);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fc, fogFactor);
+ }
+#endif`;
 }
 
 function pares(a) {
@@ -75,18 +119,27 @@ export class Escenario {
     this.chunks = new Map();
     this.animables = [];
     this.tiempo = 0;
+    this.sinAO = [];
+    this.lodArboles = CH * (this.calidad.detalle >= 2 ? 1.05 : 0.6);
     this.materiales();
     this.cielo();
     this.suelo();
     this.veredas();
     this.acequias();
+    this.techosInfo = [];
     this.edificios();
+    DET.techos(this, this.techosInfo);
+    DET.peatonalSarmiento(this);
     this.arboles();
     this.faroles();
     this.carteles();
     this.nombresDeCalles();
     this.bancos();
     this.vallas();
+    DET.autos(this);
+    DET.podotactiles(this);
+    DET.cafes(this);
+    DET.cables(this);
     this.escudo();
     this.cordillera();
     this.armarChunks();
@@ -111,53 +164,80 @@ export class Escenario {
   }
 
   materiales() {
-    const rep = (t, m) => { t.repeat.set(1 / m, 1 / m); return t; };
-    const aniso = this.renderer.capabilities.getMaxAnisotropy();
+    const aniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    const N = this.calidad.detalle >= 2 ? 1024 : 512;
     const M = {};
-    const tA = rep(TX.texAsfalto(), 7); tA.anisotropy = aniso;
-    M.asfalto = new THREE.MeshStandardMaterial({ map: tA, roughness: 0.93, color: 0xd8d2cc });
-    const tV = rep(TX.texVereda(0), 2); tV.anisotropy = aniso;
-    M.vereda = new THREE.MeshStandardMaterial({ map: tV, roughness: 0.88 });
-    const tP = rep(TX.texVereda(1), 2.4); tP.anisotropy = aniso;
-    M.plaza = new THREE.MeshStandardMaterial({ map: tP, roughness: 0.85, color: 0xf2e6d6 });
-    M.peatonal = new THREE.MeshStandardMaterial({ map: tP, roughness: 0.8, color: 0xe9d4c0 });
-    const tC = rep(TX.texConcreto('#9a958e'), 1.5);
-    M.cordon = new THREE.MeshStandardMaterial({ map: tC, roughness: 0.9 });
-    M.canal = new THREE.MeshStandardMaterial({ map: tC, roughness: 1, color: 0x6d675f });
-    const tW = TX.texAgua(); tW.repeat.set(1, 0.4);
-    M.agua = new THREE.MeshStandardMaterial({ map: tW, color: 0x8fa08a, roughness: 0.08, metalness: 0.2 });
+    // PBR: color + normal + rugosidad, metros por repetición = m
+    const pbr = (t, m, extra = {}, macro = null) => {
+      for (const k of ['map', 'normalMap', 'roughnessMap']) if (t[k]) { t[k].repeat.set(1 / m, 1 / m); t[k].anisotropy = aniso; }
+      const mat = new THREE.MeshStandardMaterial({ map: t.map, normalMap: t.normalMap, roughnessMap: t.roughnessMap, roughness: 1, ...extra });
+      if (macro) PBR.variacionMacro(mat, macro);
+      return mat;
+    };
+    M.asfalto = pbr(PBR.asfalto(N), 8, { normalScale: new THREE.Vector2(0.35, 0.35) }, { escala: 0.018, fuerza: 0.2, tinte: [0.9, 0.9, 0.94] });
+    M.vereda = pbr(PBR.granitico(N), 2, { normalScale: new THREE.Vector2(0.8, 0.8) }, { escala: 0.03, fuerza: 0.12, tinte: [0.96, 0.93, 0.9] });
+    M.plaza = pbr(PBR.adoquinPlaza(N), 2.4, {}, { escala: 0.02, fuerza: 0.2, tinte: [1.0, 0.92, 0.86] });
+    M.peatonal = pbr(PBR.peatonal(N), 2.4, {}, { escala: 0.03, fuerza: 0.15, tinte: [0.95, 0.95, 1.0] });
+    const tC = PBR.hormigon(512, { seed: 17, tono: '#aaa49b', humedad: 0.5 });
+    M.cordon = pbr(tC, 1.2, {}, { escala: 0.05, fuerza: 0.2, tinte: [0.9, 0.88, 0.85] });
+    M.canal = pbr(PBR.hormigon(512, { seed: 19, tono: '#827c70', humedad: 0.8, musgo: 1 }), 1.5, { color: 0xb8b0a0 });
+    const tW = PBR.aguaNormal(256); tW.repeat.set(0.8, 0.5);
+    M.agua = new THREE.MeshStandardMaterial({ color: 0x5e5f47, roughness: 0.06, metalness: 0.1, normalMap: tW, normalScale: new THREE.Vector2(0.35, 0.35), envMapIntensity: 1.2 });
     this.texAgua = tW;
-    const tG = rep(TX.texPasto(), 4); tG.anisotropy = aniso;
-    M.pasto = new THREE.MeshStandardMaterial({ map: tG, roughness: 1 });
-    M.linea = new THREE.MeshStandardMaterial({ color: 0xe8e3d8, roughness: 0.7 });
-    M.lineaAmarilla = new THREE.MeshStandardMaterial({ color: 0xe0b43a, roughness: 0.7 });
-    M.corteza = new THREE.MeshStandardMaterial({ map: TX.texCorteza(), roughness: 0.95, color: 0x9a9284 });
+    M.pasto = pbr(PBR.pasto(N), 3, { normalScale: new THREE.Vector2(1, 1) }, { escala: 0.04, fuerza: 0.3, tinte: [1.1, 1.0, 0.75] });
+    const tL = PBR.pinturaGastada(256);
+    for (const k of ['map', 'normalMap', 'roughnessMap']) tL[k].repeat.set(1, 0.33);
+    M.linea = new THREE.MeshStandardMaterial({ map: tL.map, normalMap: tL.normalMap, roughnessMap: tL.roughnessMap, color: 0xe8e3d8, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 });
+    M.lineaAmarilla = new THREE.MeshStandardMaterial({ map: tL.map, normalMap: tL.normalMap, roughnessMap: tL.roughnessMap, color: 0xe6b437, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 });
+    const cCorteza = TX.lienzoCorteza();
+    const tCo = TX.texDeCanvas(cCorteza);
+    M.corteza = new THREE.MeshStandardMaterial({ map: tCo, normalMap: PBR.normalDeCanvas(cCorteza, 3), roughness: 0.92, color: 0xb0a898 });
+    // el mismo mesh lleva el núcleo de la copa (aCopa = 1): no se dibuja, solo proyecta la sombra densa del follaje
+    M.corteza.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCopa;\nvarying float vCopa;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCopa = aCopa;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vCopa;')
+        .replace('#include <color_fragment>', '#include <color_fragment>\nif (vCopa > 0.5) discard;');
+    };
+    M.corteza.customProgramCacheKey = () => 'cortezaCopa';
     const tH = TX.texHojas(); tH.repeat.set(2, 2);
-    M.hojas = new THREE.MeshStandardMaterial({ map: tH, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85, color: 0xb8c890 });
-    M.copa = new THREE.MeshStandardMaterial({ color: 0x3d5a22, roughness: 1 });
+    M.hojas = new THREE.MeshStandardMaterial({ map: tH, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.85, color: 0xb8c890, vertexColors: true });
+    {
+      // translucidez de las hojas a contraluz
+      const sl = dirSol();
+      M.hojas.onBeforeCompile = (sh) => {
+        sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+{
+  vec3 sunV = normalize((viewMatrix * vec4(${sl.x.toFixed(4)}, ${sl.y.toFixed(4)}, ${sl.z.toFixed(4)}, 0.0)).xyz);
+  float bl = pow(max(dot(normalize(-vViewPosition), sunV), 0.0), 5.0);
+  totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.82, 0.45) * bl * 1.4;
+}`);
+      };
+      M.hojas.customProgramCacheKey = () => 'hojasTrans';
+    }
     M.metal = new THREE.MeshStandardMaterial({ color: 0x2f3236, roughness: 0.45, metalness: 0.7 });
     M.foco = new THREE.MeshStandardMaterial({ color: 0xfff0d0, emissive: 0xffc070, emissiveIntensity: 2.2 });
     M.madera = new THREE.MeshStandardMaterial({ color: 0x7a5232, roughness: 0.8 });
     M.edificio = this.materialFachada();
     this.M = M;
+    DET.crearToldos(this);
   }
 
   materialFachada() {
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, metalness: 0 });
     m.onBeforeCompile = (sh) => {
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec4 aFac;\nvarying vec4 vFac;\nvarying vec3 vPosW;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFac = aFac;\nvPosW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+        .replace('#include <common>', '#include <common>\nattribute vec4 aFac;\nattribute vec2 aExt;\nvarying vec4 vFac;\nvarying vec3 vPosW;\nvarying vec3 vNw;\nvarying vec2 vExt;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFac = aFac;\nvExt = aExt;\nvNw = normal;\nvPosW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', `#include <common>
-varying vec4 vFac;
-varying vec3 vPosW;
-float h13(vec3 p3){ p3 = fract(p3 * .1031); p3 += dot(p3, p3.zyx + 31.32); return fract((p3.x + p3.y) * p3.z); }`)
-        .replace('#include <color_fragment>', FACHADA_GLSL)
+        .replace('#include <common>', '#include <common>\n' + FACHADA_COMUN)
+        .replace('#include <color_fragment>', fachadaFrag(dirSol()))
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = fRough;')
         .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = fMetal;')
+        .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = perturbar(-vViewPosition, normal, fAlt, faceDirection);')
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += fEmis;');
     };
+    m.customProgramCacheKey = () => 'fachada2';
     return m;
   }
 
@@ -166,52 +246,61 @@ float h13(vec3 p3){ p3 = fract(p3 * .1031); p3 += dot(p3, p3.zyx + 31.32); retur
     const sc = this.scene;
     const sol = dirSol();
     this.dirSol = sol;
+    instalarNiebla(sol, new THREE.Color(0xf0a070), 0.0028, 0.02);
     const solCielo = new THREE.Vector3();
     {
-      const az = THREE.MathUtils.degToRad(SOL.azimut), el = THREE.MathUtils.degToRad(2.2);
+      const az = THREE.MathUtils.degToRad(SOL.azimut), el = THREE.MathUtils.degToRad(5.5);
       solCielo.set(Math.cos(el) * Math.sin(az), Math.sin(el), -Math.cos(el) * Math.cos(az));
     }
     const sky = new Sky();
     sky.scale.setScalar(8000);
     const u = sky.material.uniforms;
-    u.turbidity.value = 9;
-    u.rayleigh.value = 3.2;
-    u.mieCoefficient.value = 0.008;
-    u.mieDirectionalG.value = 0.9;
+    u.turbidity.value = 7;
+    u.rayleigh.value = 2.4;
+    u.mieCoefficient.value = 0.006;
+    u.mieDirectionalG.value = 0.86;
     u.sunPosition.value.copy(solCielo);
     this.sky = sky;
     sc.add(sky);
+    this.sinAO = this.sinAO || [];
+    this.sinAO.push(sky);
 
     // Mapa de entorno a partir del cielo (reflejos en vidrios y agua)
     const pm = new THREE.PMREMGenerator(this.renderer);
     const esc = new THREE.Scene();
     const sky2 = new Sky();
     sky2.scale.setScalar(1000);
-    sky2.material.uniforms.turbidity.value = 9;
-    sky2.material.uniforms.rayleigh.value = 3.2;
-    sky2.material.uniforms.mieCoefficient.value = 0.008;
-    sky2.material.uniforms.mieDirectionalG.value = 0.9;
+    sky2.material.uniforms.turbidity.value = 7;
+    sky2.material.uniforms.rayleigh.value = 2.4;
+    sky2.material.uniforms.mieCoefficient.value = 0.006;
+    sky2.material.uniforms.mieDirectionalG.value = 0.86;
+    // suelo cálido en el mapa de entorno para que los reflejos no queden negros abajo
+    const pisoEnv = new THREE.Mesh(new THREE.CircleGeometry(900, 24), new THREE.MeshBasicMaterial({ color: 0x4a3b33 }));
+    pisoEnv.rotation.x = -PI / 2; pisoEnv.position.y = -2;
+    esc.add(pisoEnv);
     sky2.material.uniforms.sunPosition.value.copy(solCielo);
     esc.add(sky2);
     const rt = pm.fromScene(esc, 0, 0.1, 2000);
     sc.environment = rt.texture;
-    sc.environmentIntensity = 0.7;
+    sc.environmentIntensity = 0.55;
     pm.dispose();
 
     const lejos = this.calidad.lejos;
-    sc.fog = new THREE.Fog(0xd39a86, lejos * 0.32, lejos);
+    sc.fog = new THREE.Fog(0x8a8c98, lejos * 0.55, lejos);
 
-    const hemi = new THREE.HemisphereLight(0xc3a6d8, 0x5e3f2e, 0.95);
+    const hemi = new THREE.HemisphereLight(0xa9b6d6, 0x6b5242, 0.75);
     sc.add(hemi);
-    const luz = new THREE.DirectionalLight(0xffb072, 3.4);
+    const luz = new THREE.DirectionalLight(0xffbf86, 3.6);
     luz.castShadow = this.calidad.sombras > 0;
     if (luz.castShadow) {
       luz.shadow.mapSize.set(this.calidad.sombras, this.calidad.sombras);
       const cam = luz.shadow.camera;
       cam.left = -75; cam.right = 75; cam.top = 48; cam.bottom = -48;
       cam.near = 10; cam.far = 900;
-      luz.shadow.bias = -0.0006;
-      luz.shadow.normalBias = 0.11;
+      luz.shadow.bias = -0.0004;
+      luz.shadow.normalBias = 0.06;
+      luz.shadow.radius = this.calidad.nivel === 'baja' ? 1 : 2.5;
+      luz.shadow.blurSamples = 12;
       cam.updateProjectionMatrix();
     }
     sc.add(luz);
@@ -350,22 +439,23 @@ float h13(vec3 p3){ p3 = fract(p3 * .1031); p3 += dot(p3, p3.zyx + 31.32); retur
   // ------------------------------------------------------------------ edificios
   edificios() {
     const PALETA = {
-      revoque: ['#e9dcc3', '#dcb991', '#d9a07f', '#efe7da', '#bdb6ab', '#c98763', '#e3cf94', '#b9c2a8', '#d7c7b0', '#c9b7a3'],
+      // fotos aéreas del microcentro: predominan blancos, grises y cremas; pocos ocres
+      revoque: ['#ece6da', '#e2d6c2', '#d8c3a6', '#f0ece4', '#c4bfb6', '#d1a586', '#e4d6a8', '#bfc4b4', '#dcd2c2', '#cfc3b3'],
       torre: ['#a4a7a8', '#cdbfa8', '#8f9496', '#b7ab98', '#d6d0c4'],
       vidrio: ['#38444e', '#2f3b3a', '#46515c'],
-      ladrillo: ['#9b5237', '#a4603f', '#8a4a33'],
+      ladrillo: ['#7e4c3e', '#8a5a4a', '#704537'],
       interior: ['#8a8178', '#77706a'],
     };
     const col = new THREE.Color();
     const porChunk = new Map();
     const buf = (c) => {
       let b = porChunk.get(c);
-      if (!b) { b = { pos: [], nor: [], col: [], fac: [] }; porChunk.set(c, b); }
+      if (!b) { b = { pos: [], nor: [], col: [], fac: [], ext: [] }; porChunk.set(c, b); }
       return b;
     };
 
     const r = TX.rng(77);
-    const lote = (pts2, h, estilo, color, seed, frente) => {
+    const lote = (pts2, h, estilo, color, seed, frente, pisos = 0) => {
       // pts2: [[x,y],...] en el mapa, CCW
       let pts = pts2;
       let a2 = 0;
@@ -377,9 +467,15 @@ float h13(vec3 p3){ p3 = fract(p3 * .1031); p3 += dot(p3, p3.zyx + 31.32); retur
       const c = this.chunk(cx, cy);
       const b = buf(c);
       col.set(color);
+      let extL = 0;
       const push = (x, y, z, nx, ny, nz, u, v, st) => {
-        b.pos.push(x, y, z); b.nor.push(nx, ny, nz); b.col.push(col.r, col.g, col.b); b.fac.push(u, v, st, seed);
+        b.pos.push(x, y, z); b.nor.push(nx, ny, nz); b.col.push(col.r, col.g, col.b); b.fac.push(u, v, st, seed); b.ext.push(h, extL);
       };
+      const m2 = this.m2;
+      const calle = (t) => t === T.VEREDA || t === T.ASFALTO || t === T.ACEQUIA;
+      const conParapeto = estilo >= 0 && h > 4;
+      const hTecho = conParapeto ? h - 0.85 : h;
+      if (conParapeto) this.techosInfo.push({ pts, h: hTecho, f: pisos });
       // paredes
       for (let i = 0; i < pts.length; i++) {
         const p = pts[i], q = pts[(i + 1) % pts.length];
@@ -388,17 +484,30 @@ float h13(vec3 p3){ p3 = fract(p3 * .1031); p3 += dot(p3, p3.zyx + 31.32); retur
         // normal hacia afuera (derecha en CCW)
         const nx = (q[1] - p[1]) / L, ny = -(q[0] - p[0]) / L;
         let st = estilo;
+        extL = L;
         if (frente && estilo >= 0) {
           const [fx, fy, fux, fuy] = frente;
           const mx = (p[0] + q[0]) / 2 - fx, my = (p[1] + q[1]) / 2 - fy;
           const distLinea = Math.abs(mx * fuy - my * fux);
-          const paralelo = Math.abs(((q[0] - p[0]) / L) * fux + ((q[1] - p[1]) / L) * fuy) > 0.9;
+          const cosF = Math.abs(((q[0] - p[0]) / L) * fux + ((q[1] - p[1]) / L) * fuy);
+          const paralelo = cosF > 0.9;
           if (distLinea < 1.2 && paralelo) st = estilo + 8;
+          else if (cosF < 0.4 && estilo !== 6) {
+            // muro perpendicular al frente: esquina (da a la calle) o medianera ciega
+            const ox = (p[0] + q[0]) / 2 + nx * 2.2, oy = (p[1] + q[1]) / 2 + ny * 2.2;
+            st = calle(m2.tipo(ox, oy)) ? estilo + 8 : estilo + 16;
+          }
         }
         // mundo: (x, y, z) = (mx, alto, -my); normal (nx, 0, -ny)
         const A = [p[0], 0, -p[1]], B = [q[0], 0, -q[1]];
         const v0 = [A[0], 0, A[2], 0, 0], v1 = [B[0], 0, B[2], L, 0], v2 = [B[0], h, B[2], L, h], v3 = [A[0], h, A[2], 0, h];
         for (const v of [v0, v1, v2, v0, v2, v3]) push(v[0], v[1], v[2], nx, 0, -ny, v[3], v[4], st);
+        if (conParapeto) {
+          // cara interna del parapeto (mira hacia la azotea)
+          const w0 = [A[0], hTecho, A[2], 0, hTecho], w1 = [B[0], hTecho, B[2], L, hTecho];
+          for (const v of [w0, v2, w1, w0, v3, v2]) push(v[0], v[1], v[2], -nx, 0, ny, v[3], v[4], -2);
+        }
+        if (st >= 8 && st < 16) DET.toldosEnMuro(this, p, q, L, nx, ny, seed);
       }
       // techo
       const contorno = pts.map((p) => new THREE.Vector2(p[0], p[1]));
@@ -410,7 +519,8 @@ float h13(vec3 p3){ p3 = fract(p3 * .1031); p3 += dot(p3, p3.zyx + 31.32); retur
         // CCW en el mapa => normal hacia arriba en el mundo
         for (const k of [t[0], t[1], t[2]]) {
           const p = pts[k];
-          push(p[0], h, -p[1], 0, 1, 0, p[0], p[1], -1);
+          extL = 0;
+          push(p[0], hTecho, -p[1], 0, 1, 0, p[0], p[1], -1);
         }
       }
       col.copy(cGuardada);
@@ -439,7 +549,7 @@ float h13(vec3 p3){ p3 = fract(p3 * .1031); p3 += dot(p3, p3.zyx + 31.32); retur
         color = estilo === 7 ? PALETA.ladrillo[s % 3] : estilo === 4 ? PALETA.torre[(r() * 5) | 0] : PALETA.revoque[(r() * 10) | 0];
       }
       const h = 4.2 + (f - 1) * 3.1 + 0.8;
-      lote(pts, h, estilo, color, seed, l.e);
+      lote(pts, h, estilo, color, seed, l.e, f);
     }
 
     // Edificios emblemáticos frente a la plaza
@@ -458,6 +568,7 @@ float h13(vec3 p3){ p3 = fract(p3 * .1031); p3 += dot(p3, p3.zyx + 31.32); retur
       g.setAttribute('normal', new THREE.Float32BufferAttribute(b.nor, 3));
       g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3));
       g.setAttribute('aFac', new THREE.Float32BufferAttribute(b.fac, 4));
+      g.setAttribute('aExt', new THREE.Float32BufferAttribute(b.ext, 2));
       g.computeBoundingSphere();
       const m = new THREE.Mesh(g, this.M.edificio);
       m.castShadow = true; m.receiveShadow = true;
@@ -523,70 +634,155 @@ float h13(vec3 p3){ p3 = fract(p3 * .1031); p3 += dot(p3, p3.zyx + 31.32); retur
 
   // ------------------------------------------------------------------ plátanos
   arboles() {
+    // Arbolado mendocino: moreras (casi la mitad), fresnos y plátanos, plantados en hilera sobre la acequia.
+    // Cada especie tiene su propio tronco con ramas y una copa armada con racimos de hojas.
     const r = TX.rng(99);
-    const blob = (detalle) => {
-      const g = new THREE.IcosahedronGeometry(1, detalle);
+    const det = this.calidad.nivel === 'baja' ? 0 : 1;
+    const racimo = (d, rr) => {
+      const g = new THREE.IcosahedronGeometry(1, d);
       const p = g.attributes.position;
+      const f1 = rr() * 6, f2 = rr() * 6;
       for (let i = 0; i < p.count; i++) {
         const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-        const n = 0.82 + 0.28 * Math.sin(x * 3.1 + y * 1.7) * Math.cos(z * 2.3 - y * 1.1) + 0.12 * Math.sin(x * 7 + z * 5);
+        const n = 0.8 + 0.25 * Math.sin(x * 3.3 + y * 1.9 + f1) * Math.cos(z * 2.7 - y * 1.3 + f2);
         p.setXYZ(i, x * n, y * n, z * n);
       }
-      g.computeVertexNormals();
       return g;
     };
-    const partes = [
-      [0, 9.2, 0, 4.4, 2.9, 4.4], [2.6, 8.4, 1.2, 2.8, 2.2, 2.8], [-2.4, 8.6, -1.4, 3.0, 2.3, 2.9], [0.6, 10.8, -1.8, 2.6, 2.0, 2.6], [-1.2, 8.0, 2.6, 2.6, 2.0, 2.4],
-    ];
-    const det = this.calidad.nivel === 'baja' ? 1 : 2;
-    const copa = mergeGeometries(partes.map(([x, y, z, sx, sy, sz]) => { const g = blob(det); g.scale(sx, sy, sz); g.translate(x, y, z); return g; }));
-    const nucleo = mergeGeometries(partes.slice(0, 3).map(([x, y, z, sx, sy, sz]) => { const g = blob(1); g.scale(sx * 0.8, sy * 0.78, sz * 0.8); g.translate(x, y, z); return g; }));
-    nucleo.deleteAttribute('uv');
-    const tronco = new THREE.CylinderGeometry(0.24, 0.36, 6.5, 8, 4);
-    tronco.translate(0, 3.25, 0);
-    const pt = tronco.attributes.position;
-    for (let i = 0; i < pt.count; i++) { const y = pt.getY(i); pt.setX(i, pt.getX(i) + Math.sin(y * 0.6) * 0.12); }
-    const ramas = [];
-    for (let k = 0; k < 4; k++) {
-      const rm = new THREE.CylinderGeometry(0.1, 0.18, 4.2, 6);
-      rm.translate(0, 2.1, 0);
-      rm.rotateZ(0.55 + k * 0.08);
-      rm.rotateY((k * PI) / 2 + 0.4);
-      rm.translate(0, 5.2, 0);
-      ramas.push(rm);
-    }
-    const geoTronco = mergeGeometries([tronco, ...ramas]);
-    geoTronco.computeVertexNormals();
+    const Y = new THREE.Vector3(0, 1, 0), qq = new THREE.Quaternion();
+    const rama = (a, b, r0, r1, seg = 6) => {
+      const v = new THREE.Vector3().subVectors(b, a), L = v.length();
+      const g = new THREE.CylinderGeometry(r1, r0, L, seg, 3).toNonIndexed();
+      g.translate(0, L / 2, 0);
+      qq.setFromUnitVectors(Y, v.normalize());
+      g.applyQuaternion(qq); g.translate(a.x, a.y, a.z);
+      return g;
+    };
+    const conAtributo = (g, v) => { g.setAttribute('aCopa', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count).fill(v), 1)); return g; };
 
+    const ESPECIES = [
+      // morera podada: fuste corto, ramas abiertas en paraguas, copa ancha y densa, verde claro
+      { fuste: 2.9, ramas: 4, abre: 1.05, copa: [7.2, 5.6, 3.0], n: 30, tam: [1.25, 1.9], hsl: [0.225, 0.52, 0.5], corteza: 0x9a8b78, grosor: 0.4 },
+      // fresno: copa ovalada más alta y aireada, verde más oscuro
+      { fuste: 4.0, ramas: 3, abre: 0.5, copa: [9.4, 3.9, 4.3], n: 24, tam: [1.05, 1.6], hsl: [0.27, 0.42, 0.4], corteza: 0x8c877d, grosor: 0.32 },
+      // plátano: tronco alto y claro, copa grande, hoja verde amarillenta
+      { fuste: 4.8, ramas: 4, abre: 0.7, copa: [11.0, 5.4, 4.6], n: 32, tam: [1.3, 2.1], hsl: [0.19, 0.46, 0.52], corteza: 0xc9c6aa, grosor: 0.38 },
+    ];
+    const geos = ESPECIES.map((E, ie) => {
+      const rr = TX.rng(311 + ie * 17);
+      const [cy, rh, rv] = E.copa;
+      // tronco + ramas principales + secundarias
+      const partes = [];
+      const base = new THREE.Vector3(0, 0, 0), horq = new THREE.Vector3(0.15, E.fuste, -0.1);
+      partes.push(rama(base, horq, E.grosor, E.grosor * 0.75, 9));
+      const puntas = [];
+      for (let k = 0; k < E.ramas; k++) {
+        const a = (k / E.ramas) * PI * 2 + rr() * 0.6;
+        const fin = new THREE.Vector3(Math.cos(a) * rh * 0.55 * E.abre, cy - rv * 0.15 + rr() * rv * 0.4, Math.sin(a) * rh * 0.55 * E.abre);
+        const medio = horq.clone().lerp(fin, 0.5); medio.y += 0.4;
+        partes.push(rama(horq, medio, E.grosor * 0.62, E.grosor * 0.42));
+        partes.push(rama(medio, fin, E.grosor * 0.42, E.grosor * 0.18));
+        puntas.push(fin);
+        for (let j = 0; j < 2; j++) {
+          const b = new THREE.Vector3(fin.x + (rr() - 0.5) * rh * 0.6, fin.y + rr() * rv * 0.5, fin.z + (rr() - 0.5) * rh * 0.6);
+          partes.push(rama(medio.clone().lerp(fin, 0.6), b, E.grosor * 0.2, E.grosor * 0.07, 5));
+        }
+      }
+      const madera = mergeGeometries(partes.map((g) => { g.deleteAttribute('uv'); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2).map((_, i) => (i % 2 ? g.attributes.position.getY(i >> 1) * 0.35 : (Math.atan2(g.attributes.position.getZ(i >> 1), g.attributes.position.getX(i >> 1)) / PI) * 0.5 + 0.5)), 2)); return conAtributo(g, 0); }));
+      // núcleo opaco de la copa (da sombra y cuerpo)
+      const nuc = racimo(1, rr); nuc.scale(rh * 0.68, rv * 0.55, rh * 0.68); nuc.translate(0, cy, 0);
+      const tronco = mergeGeometries([madera, conAtributo(nuc, 1)]);
+      tronco.computeVertexNormals();
+
+      // racimos de hojas dentro de la envolvente de la copa (versión cercana y versión liviana para lejos)
+      const lr = [], lrLejos = [];
+      const c = new THREE.Vector3(0, cy, 0), tmp = new THREE.Vector3(), rot = new THREE.Euler();
+      const preparar = (g, tinte, verdor) => {
+        g.computeVertexNormals();
+        // normales mezcladas con las de la copa (sombreado suave de conjunto) + oclusión interna
+        const P = g.attributes.position, N = g.attributes.normal;
+        const col = new Float32Array(P.count * 3);
+        for (let k = 0; k < P.count; k++) {
+          tmp.set((P.getX(k) - c.x) / rh, (P.getY(k) - c.y) / rv, (P.getZ(k) - c.z) / rh);
+          const dist = Math.min(1.2, tmp.length());
+          tmp.normalize();
+          const nx = N.getX(k) * 0.4 + tmp.x * 0.6, ny = N.getY(k) * 0.4 + tmp.y * 0.6, nz = N.getZ(k) * 0.4 + tmp.z * 0.6;
+          const nl = Math.hypot(nx, ny, nz) || 1;
+          N.setXYZ(k, nx / nl, ny / nl, nz / nl);
+          const ao = Math.min(1.08, Math.max(0.42, 0.3 + 0.5 * dist + 0.22 * (tmp.y * 0.5 + 0.5)));
+          col[k * 3] = ao * tinte; col[k * 3 + 1] = ao * tinte * verdor; col[k * 3 + 2] = ao * tinte;
+        }
+        g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+        return g;
+      };
+      for (let i = 0; i < E.n; i++) {
+        let dx, dy, dz, l;
+        do { dx = rr() * 2 - 1; dy = rr() * 2 - 1; dz = rr() * 2 - 1; l = dx * dx + dy * dy + dz * dz; } while (l > 1 || l < 0.02);
+        l = Math.sqrt(l);
+        const f = (0.62 + 0.38 * Math.sqrt(rr())) / l;
+        dx *= f; dy *= f; dz *= f;
+        if (dy < -0.35) dy = -0.35 + (dy + 0.35) * 0.4; // la copa es más chata abajo
+        const s = E.tam[0] + rr() * (E.tam[1] - E.tam[0]);
+        rot.set((rr() - 0.5) * 0.8, rr() * PI * 2, (rr() - 0.5) * 0.8);
+        const m = new THREE.Matrix4().makeRotationFromEuler(rot);
+        m.premultiply(new THREE.Matrix4().makeTranslation(dx * rh, cy + dy * rv, dz * rh));
+        m.multiply(new THREE.Matrix4().makeScale(s, s * 0.78, s));
+        const tinte = 0.9 + rr() * 0.2, verdor = 0.94 + rr() * 0.12;
+        const semilla = rr() * 1e6;
+        lr.push(preparar(racimo(det, TX.rng(semilla)).applyMatrix4(m), tinte, verdor));
+        if (i % 3 !== 2) lrLejos.push(preparar(racimo(0, TX.rng(semilla)).applyMatrix4(m.clone().multiply(new THREE.Matrix4().makeScale(1.12, 1.12, 1.12))), tinte, verdor));
+      }
+      const hojas = mergeGeometries(lr);
+      const hojasLejos = mergeGeometries(lrLejos);
+      return { tronco, hojas, hojasLejos };
+    });
+
+    // especie por tramo de cuadra (las calles mendocinas suelen tener una especie dominante)
+    const especie = (x, y) => {
+      const h = Math.abs(Math.sin(Math.floor(x / 75) * 127.1 + Math.floor(y / 75) * 311.7) * 43758.5453) % 1;
+      const mezcla = r();
+      const v = mezcla < 0.18 ? r() : h;
+      return v < 0.5 ? 0 : v < 0.8 ? 1 : 2;
+    };
     const porChunk = new Map();
     for (const t of this.mapa.trees) {
       const c = this.chunk(t[0], t[1]);
       let a = porChunk.get(c);
-      if (!a) { a = []; porChunk.set(c, a); }
-      a.push(t);
+      if (!a) { a = [[], [], []]; porChunk.set(c, a); }
+      a[especie(t[0], t[1])].push(t);
     }
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), e = new THREE.Euler();
-    const cc = new THREE.Color();
+    const cc = new THREE.Color(), ct = new THREE.Color();
     const sombraArboles = this.calidad.sombraArboles;
-    for (const [c, lista] of porChunk) {
-      const n = lista.length;
-      const iC = new THREE.InstancedMesh(copa, this.M.hojas, n);
-      const iN = new THREE.InstancedMesh(nucleo, this.M.copa, n);
-      const iT = new THREE.InstancedMesh(geoTronco, this.M.corteza, n);
-      lista.forEach((t, k) => {
-        const sc = t[2];
-        e.set(0, r() * PI * 2, 0); q.setFromEuler(e);
-        p.set(t[0], 0.2, -t[1]);
-        s.set(sc, sc * (0.9 + r() * 0.2), sc);
-        m4.compose(p, q, s);
-        iC.setMatrixAt(k, m4); iN.setMatrixAt(k, m4); iT.setMatrixAt(k, m4);
-        cc.setHSL(0.21 + r() * 0.06, 0.45 + r() * 0.2, 0.55 + r() * 0.15);
-        iC.setColorAt(k, cc);
+    for (const [c, listas] of porChunk) {
+      listas.forEach((lista, ie) => {
+        const n = lista.length;
+        if (!n) return;
+        const E = ESPECIES[ie], G = geos[ie];
+        const iC = new THREE.InstancedMesh(G.hojas, this.M.hojas, n);
+        const iT = new THREE.InstancedMesh(G.tronco, this.M.corteza, n);
+        lista.forEach((t, k) => {
+          const sc = t[2];
+          e.set((r() - 0.5) * 0.06, r() * PI * 2, (r() - 0.5) * 0.06); q.setFromEuler(e);
+          p.set(t[0], 0.2, -t[1]);
+          s.set(sc * (0.9 + r() * 0.2), sc * (0.88 + r() * 0.24), sc * (0.9 + r() * 0.2));
+          m4.compose(p, q, s);
+          iC.setMatrixAt(k, m4); iT.setMatrixAt(k, m4);
+          cc.setHSL(E.hsl[0] + (r() - 0.5) * 0.03, E.hsl[1] + (r() - 0.5) * 0.12, E.hsl[2] + (r() - 0.5) * 0.1);
+          iC.setColorAt(k, cc);
+          ct.setHex(E.corteza).multiplyScalar(0.9 + r() * 0.2);
+          iT.setColorAt(k, ct);
+        });
+        for (const im of [iC, iT]) { im.computeBoundingSphere(); im.receiveShadow = true; c.grupo.add(im); }
+        (c.lodHojas ||= []).push({ im: iC, cerca: G.hojas, lejos: G.hojasLejos });
+        // el pase de AO no respeta el alphaTest de las hojas ni el núcleo invisible: los árboles quedan fuera
+        this.sinAO.push(iC, iT);
+        (c.menores ||= []).push(iC, iT);
+        iT.castShadow = sombraArboles;
       });
-      for (const im of [iC, iN, iT]) { im.computeBoundingSphere(); im.receiveShadow = true; c.grupo.add(im); }
-      iN.castShadow = sombraArboles; iT.castShadow = sombraArboles;
     }
   }
+
 
   // ------------------------------------------------------------------ faroles
   faroles() {
@@ -752,19 +948,33 @@ float h13(vec3 p3){ p3 = fract(p3 * .1031); p3 += dot(p3, p3.zyx + 31.32); retur
       (() => { const g = new THREE.BoxGeometry(0.08, 0.45, 0.45); g.translate(-0.8, 0.22, 0); return g; })(),
       (() => { const g = new THREE.BoxGeometry(0.08, 0.45, 0.45); g.translate(0.8, 0.22, 0); return g; })(),
     ]);
-    const cantero = new THREE.BoxGeometry(1.7, 0.6, 1.7); cantero.translate(0, 0.3, 0);
-    const planta = new THREE.IcosahedronGeometry(0.75, 1); planta.scale(1, 0.7, 1); planta.translate(0, 0.85, 0);
+    // macetero de la peatonal Sarmiento revestido en mosaico (trencadís)
+    const cantero = new THREE.CylinderGeometry(0.9, 0.82, 0.62, 28, 1, true); cantero.translate(0, 0.31, 0);
+    const borde = new THREE.TorusGeometry(0.88, 0.07, 6, 28); borde.rotateX(PI / 2); borde.translate(0, 0.62, 0);
+    const tierra = new THREE.CircleGeometry(0.86, 24); tierra.rotateX(-PI / 2); tierra.translate(0, 0.56, 0);
+    const rp = TX.rng(5);
+    const planta = mergeGeometries([0, 1, 2, 3, 4].map((k) => {
+      const g = new THREE.IcosahedronGeometry(0.42 + rp() * 0.2, 1);
+      const a = k * 1.3;
+      g.translate(Math.cos(a) * 0.35 * (k ? 1 : 0), 0.85 + rp() * 0.35, Math.sin(a) * 0.35 * (k ? 1 : 0));
+      return g;
+    }));
     const b0 = [], b1 = [], b2 = [];
     for (const [x, y, ang, tipo] of this.mapa.bancos) {
       const suelo = this.m2.tipo(x, y) === T.ASFALTO ? 0.03 : 0.2;
       const it = [x, y, ang, suelo];
       (tipo === 0 ? b0 : tipo === 1 ? b1 : b2).push(it);
     }
-    const mCant = new THREE.MeshStandardMaterial({ color: 0xb8a48a, roughness: 0.9 });
-    const mPlanta = new THREE.MeshStandardMaterial({ color: 0x4f7a2c, roughness: 1 });
+    const tMos = TX.texDeCanvas(TX.lienzoMosaico()); tMos.repeat.set(1, 1);
+    const mCant = new THREE.MeshStandardMaterial({ map: tMos, roughness: 0.35, metalness: 0, side: THREE.DoubleSide });
+    const mBorde = new THREE.MeshStandardMaterial({ color: 0xcfc8b8, roughness: 0.6 });
+    const mTierra = new THREE.MeshStandardMaterial({ color: 0x3a2c20, roughness: 1 });
+    const mPlanta = new THREE.MeshStandardMaterial({ map: this.M.hojas.map, alphaTest: 0.4, side: THREE.DoubleSide, color: 0x9fc070, roughness: 0.85 });
     this.instanciar(b0, banco, this.M.madera, true);
     this.instanciar(b2, banco, this.M.madera, true);
     this.instanciar(b1, cantero, mCant, true);
+    this.instanciar(b1, borde, mBorde, false);
+    this.instanciar(b1, tierra, mTierra, false);
     this.instanciar(b1, planta, mPlanta, false);
   }
 
@@ -940,41 +1150,95 @@ float h13(vec3 p3){ p3 = fract(p3 * .1031); p3 += dot(p3, p3.zyx + 31.32); retur
     anillo.rotation.x = -PI / 2; anillo.position.y = 0.24;
     grupo.add(anillo);
     this.anilloMeta = anillo;
+    this.sinAO.push(haz, anillo);
     this.scene.add(grupo);
     this.grupoEscudo = grupo;
   }
 
   // ------------------------------------------------------------------ cordillera de los Andes
   cordillera() {
+    // Los Andes al oeste, a contraluz del atardecer: siluetas azuladas que nacen de la bruma
+    const bruma = new THREE.Color(0x8a8c98);
     const capas = [
-      { dist: 3600, hmin: 0.045, hmax: 0.12, col: [0.32, 0.26, 0.42], nieve: 0.095, seed: 3 },
-      { dist: 2600, hmin: 0.02, hmax: 0.06, col: [0.22, 0.16, 0.24], nieve: 9, seed: 7 },
+      // la precordillera arranca a pocos km al oeste del centro y ocupa buena parte del horizonte
+      { dist: 3800, hmin: 0.06, hmax: 0.2, col: new THREE.Color(0x5d6079), nieve: 0.15, seed: 3 },
+      { dist: 3000, hmin: 0.035, hmax: 0.12, col: new THREE.Color(0x46475c), nieve: 9, seed: 5 },
+      { dist: 2300, hmin: 0.015, hmax: 0.055, col: new THREE.Color(0x3a3746), nieve: 9, seed: 7 },
     ];
+    const nieve = new THREE.Color(0xc9bcc8);
     const grupo = new THREE.Group();
     const sol = dirSol();
     const azSol = Math.atan2(sol.x, -sol.z);
-    for (const c of capas) {
-      const N = 260;
+    const FIL = [0, 0.35, 0.7, 0.9, 1];
+    capas.forEach((c, ci) => {
+      const N = 900;
       const pos = [], col = [], idx = [];
       const ruido = (a) => {
         let v = 0, amp = 1, f = 1;
-        for (let o = 0; o < 5; o++) {
-          v += amp * Math.abs(Math.sin(a * f * 9.1 + c.seed * 3.7 + o * 1.3) * Math.cos(a * f * 5.3 - c.seed + o));
+        for (let o = 0; o < 7; o++) {
+          v += amp * (1 - Math.abs(Math.sin(a * f * 9.1 + c.seed * 3.7 + o * 1.3) * Math.cos(a * f * 5.3 - c.seed + o * 2.1)));
           amp *= 0.5; f *= 2.13;
         }
-        return v / 1.9;
+        return Math.pow(v / 1.95, 1.6);
       };
+      const cc = new THREE.Color();
       for (let i = 0; i <= N; i++) {
-        // arco hacia el oeste (±95°)
-        const a = azSol - 0.25 + (-1.66 + (i / N) * 3.32);
+        const a = (i / N) * PI * 2;
         const x = Math.sin(a) * c.dist, z = -Math.cos(a) * c.dist;
-        const wfac = Math.max(0, Math.cos((a - (-PI / 2)) * 0.9)); // más alto hacia el oeste
-        const h = c.dist * (c.hmin + (c.hmax - c.hmin) * ruido(a) * (0.35 + 0.65 * wfac));
-        pos.push(x, -60, z, x, h, z);
-        const base = c.col;
-        const top = h / c.dist > c.nieve ? [0.98, 0.78, 0.8] : [base[0] * 1.25, base[1] * 1.2, base[2] * 1.2];
-        col.push(base[0] * 0.8, base[1] * 0.8, base[2] * 0.9, ...top);
-        if (i < N) { const k = i * 2; idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); }
+        // altos hacia el oeste, la llanura hacia el este
+        const wfac = Math.pow(Math.max(0, Math.cos(a + PI / 2) * 0.5 + 0.5), 1.8);
+        const h = c.dist * (c.hmin * (0.08 + 0.92 * wfac) + (c.hmax - c.hmin) * ruido(a) * wfac);
+        const alto = h / c.dist > c.nieve;
+        for (const f of FIL) {
+          const y = -60 + (h + 60) * f;
+          pos.push(x, y, z);
+          // abajo: bruma; arriba: roca en sombra; cumbres altas: nieve
+          cc.copy(bruma).lerp(c.col, Math.min(1, f * (1.15 - ci * 0.12)));
+          if (alto && f > 0.85) cc.lerp(nieve, (f - 0.85) / 0.15 * 0.8);
+          col.push(cc.r, cc.g, cc.b);
+        }
+        if (i < N) {
+          const F = FIL.length;
+          for (let k = 0; k < F - 1; k++) {
+            const a0 = i * F + k, b0 = (i + 1) * F + k;
+            idx.push(a0, b0, a0 + 1, a0 + 1, b0, b0 + 1);
+          }
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      g.setIndex(idx);
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide }));
+      m.renderOrder = -1;
+      grupo.add(m);
+    });
+    // silueta del Gran Mendoza: techos bajos, copas de árboles y alguna torre perdiéndose en la bruma.
+    // Evita que la llanura más allá de la distancia de dibujado parezca un mar.
+    {
+      const R = 980, N = 1600;
+      const rr = TX.rng(1234);
+      const pos = [], col = [], idx = [];
+      const bajo = new THREE.Color(0x8a8c98), alto = new THREE.Color(0x737683), copa = new THREE.Color(0x747a7a);
+      let a = 0, v = 0;
+      const pared = (a0, a1, h, c) => {
+        const x0 = Math.sin(a0) * R, z0 = -Math.cos(a0) * R, x1 = Math.sin(a1) * R, z1 = -Math.cos(a1) * R;
+        const b = pos.length / 3;
+        pos.push(x0, -30, z0, x1, -30, z1, x1, h, z1, x0, h, z0);
+        for (const k of [0, 0, 1, 1]) { const cc = k ? c : bajo; col.push(cc.r, cc.g, cc.b); }
+        idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+      };
+      while (a < PI * 2) {
+        const w = (8 + rr() * 40) / R;
+        const t = rr();
+        let h, c;
+        if (t < 0.45) { h = 9 + rr() * 6; c = copa; }               // arboleda
+        else if (t < 0.93) { h = 5 + rr() * 9; c = alto; }          // casas y galpones
+        else { h = 22 + rr() * 38; c = alto; }                      // edificio en altura
+        // las copas se arman con varios bultos
+        if (c === copa) { const n = 3 + ((rr() * 3) | 0); for (let k = 0; k < n; k++) pared(a + (w * k) / n, a + (w * (k + 1)) / n, h * (0.8 + rr() * 0.3), c); }
+        else pared(a, a + w, h, c.clone().lerp(bajo, rr() * 0.3));
+        a += w; v++;
       }
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -986,6 +1250,7 @@ float h13(vec3 p3){ p3 = fract(p3 * .1031); p3 += dot(p3, p3.zyx + 31.32); retur
     }
     this.scene.add(grupo);
     this.cordilleraG = grupo;
+    this.sinAO.push(grupo);
   }
 
   // ------------------------------------------------------------------ armado final
@@ -994,7 +1259,7 @@ float h13(vec3 p3){ p3 = fract(p3 * .1031); p3 += dot(p3, p3.zyx + 31.32); retur
       vereda: [this.M.vereda, false, true], plaza: [this.M.plaza, false, true], cordon: [this.M.cordon, false, true],
       pasto: [this.M.pasto, false, true], canal: [this.M.canal, false, true], agua: [this.M.agua, false, true],
       linea: [this.M.linea, false, true], lineaA: [this.M.lineaAmarilla, false, true], cartel: [this.M.cartel, false, false],
-      metalOscuro: [this.M.metalOscuro, true, true], calle: [this.M.calle, false, false],
+      metalOscuro: [this.M.metalOscuro, true, true], calle: [this.M.calle, false, false], toldo: [this.M.toldo, true, true], podo: [this.M.podo, false, true],
     };
     for (const c of this.chunks.values()) {
       for (const [clave, geos] of c.geos) {
@@ -1021,116 +1286,22 @@ float h13(vec3 p3){ p3 = fract(p3 * .1031); p3 += dot(p3, p3.zyx + 31.32); retur
 
   actualizar(dt, camara) {
     this.tiempo += dt;
-    this.texAgua.offset.x -= dt * 0.35;
+    this.texAgua.offset.x -= dt * 0.12;
+    this.texAgua.offset.y += dt * 0.02;
     this.haz.material.uniforms.t.value = this.tiempo;
     this.anilloMeta.material.opacity = 0.35 + 0.25 * Math.sin(this.tiempo * 3);
     this.sky.position.copy(camara.position);
     this.cordilleraG.position.set(camara.position.x, 0, camara.position.z);
     const lejos = this.calidad.lejos + CH;
     const cx = camara.position.x, cy = -camara.position.z;
+    // los objetos chicos (árboles, autos, tanques) se recortan antes que los edificios
+    const lejosMenor = this.calidad.lejos * 0.62 + CH * 0.5;
     for (const c of this.chunks.values()) {
       const d = Math.hypot(c.cx - cx, c.cy - cy);
       c.grupo.visible = d < lejos;
+      if (c.menores) { const v = d < lejosMenor; for (const m of c.menores) m.visible = v; }
+      // copas livianas para los árboles lejanos
+      if (c.lodHojas) { const cerca = d < this.lodArboles; for (const o of c.lodHojas) o.im.geometry = cerca ? o.cerca : o.lejos; }
     }
   }
 }
-
-const FACHADA_GLSL = `
-#include <color_fragment>
-float fRough = 0.9; float fMetal = 0.0; vec3 fEmis = vec3(0.0);
-{
-  float st = vFac.z;
-  float u = vFac.x, v = vFac.y, seed = floor(vFac.w + 0.5);
-  float du = max(fwidth(u), 1e-4), dv = max(fwidth(v), 1e-4);
-  if (st > -0.5) {
-    bool frente = st > 7.5;
-    float sid = frente ? st - 8.0 : st;
-    vec3 pared = diffuseColor.rgb;
-    float n1 = h13(floor(vPosW * 1.5));
-    pared *= 0.94 + 0.06 * n1;
-    pared *= mix(0.72, 1.0, smoothstep(0.0, 1.6, v));
-    if (sid > 6.5) { // ladrillo, con antialias por distancia
-      float fila = floor(v * 13.0);
-      float bu = fract(u * 4.2 + 0.5 * mod(fila, 2.0));
-      float junta = step(fract(v * 13.0), 0.1) + step(bu, 0.06);
-      float fade = clamp(1.0 - dv * 13.0 * 2.5, 0.0, 1.0);
-      vec3 lad = mix(pared * (0.9 + 0.2 * h13(vec3(floor(u*4.2), fila, seed))), vec3(0.72, 0.68, 0.6), clamp(junta, 0.0, 1.0) * 0.8);
-      pared = mix(mix(pared, vec3(0.72,0.68,0.6), 0.14), lad, fade);
-    }
-    vec3 col = pared;
-    float gH = 4.2, fH = 3.1;
-    float colW = 3.2, ww = 0.48, wy0 = 0.26, wy1 = 0.8;
-    if (sid > 0.5 && sid < 1.5) { colW = 1.55; ww = 0.9; wy0 = 0.06; wy1 = 0.94; }
-    else if (sid > 1.5 && sid < 2.5) { colW = 3.6; ww = 0.66; wy0 = 0.12; wy1 = 0.82; }
-    else if (sid > 2.5 && sid < 3.5) { colW = 2.4; ww = 0.4; wy0 = 0.18; wy1 = 0.88; }
-    else if (sid > 3.5 && sid < 4.5) { colW = 4.4; ww = 0.76; wy0 = 0.32; wy1 = 0.74; }
-    else if (sid > 5.5 && sid < 6.5) { colW = 3.0; ww = 0.36; wy0 = 0.14; wy1 = 0.86; fH = 4.6; }
-    if (v < gH && frente && sid < 5.5) {
-      float su = u / 4.6; float cu = fract(su); float cid = floor(su);
-      float h = h13(vec3(cid, 7.0, seed));
-      float aw = du / 4.6 * 1.2;
-      float gx = smoothstep(0.09 - aw, 0.09 + aw, cu) * (1.0 - smoothstep(0.91 - aw, 0.91 + aw, cu));
-      float gy = smoothstep(0.22 - dv, 0.22 + dv, v) * (1.0 - smoothstep(3.1 - dv, 3.1 + dv, v));
-      float vid = gx * gy;
-      float persiana = step(h, 0.2);
-      float lit = step(0.3, h);
-      col = mix(col, col * 0.55, step(3.3, v) * step(v, 3.9));
-      vec3 cv;
-      if (persiana > 0.5) {
-        cv = vec3(0.5, 0.51, 0.52) * (0.82 + 0.18 * step(0.5, fract(v * 7.0)));
-      } else {
-        float k = 0.45 + 0.35 * h13(vec3(cid, 3.0, seed));
-        // interior: estanterías y mostrador
-        float est = 0.75 + 0.25 * step(0.5, fract(v * 1.7 + 0.2)) * step(0.8, v);
-        vec3 calida = vec3(1.0, 0.76, 0.48) * k * est;
-        cv = mix(vec3(0.04, 0.035, 0.03), calida, lit);
-        fEmis = cv * lit * 0.5 * vid;
-      }
-      col = mix(col, cv, vid);
-      fRough = mix(fRough, persiana > 0.5 ? 0.45 : 0.06, vid);
-      fMetal = mix(0.0, persiana > 0.5 ? 0.7 : 0.45 * (1.0 - lit * 0.6), vid);
-    } else {
-      float vv = v - ((frente && sid < 5.5) ? gH : 0.5);
-      if (vv > 0.0) {
-        float fl = floor(vv / fH); float fv = fract(vv / fH);
-        float su = u / colW; float cu = fract(su); float cid = floor(su);
-        float aw = du / colW * 1.2, av = dv / fH * 1.2;
-        float lod = clamp(1.6 - max(du / colW, dv / fH) * 9.0, 0.0, 1.0);
-        float x0 = 0.5 - ww * 0.5, x1 = 0.5 + ww * 0.5;
-        float wx = smoothstep(x0 - aw, x0 + aw, cu) * (1.0 - smoothstep(x1 - aw, x1 + aw, cu));
-        float wyy = smoothstep(wy0 - av, wy0 + av, fv) * (1.0 - smoothstep(wy1 - av, wy1 + av, fv));
-        float ven = wx * wyy;
-        float h = h13(vec3(cid, fl, seed));
-        if (sid > 1.5 && sid < 2.5) col = mix(col, vec3(0.86, 0.84, 0.8), 1.0 - smoothstep(0.07 - av, 0.07 + av, fv));
-        if (sid > 3.5 && sid < 4.5) col = mix(col, col * 0.72, smoothstep(0.84 - av, 0.84 + av, fv));
-        if (sid > 5.5 && sid < 6.5) col = mix(col, col * 0.86, step(0.93, fv));
-        float fx = min(cu - x0, x1 - cu) * colW;
-        float fy = min(fv - wy0, wy1 - fv) * fH;
-        float marco = (1.0 - smoothstep(0.03, 0.09, min(fx, fy))) * lod;
-        float lit = step(0.8, h);
-        vec3 refl = mix(vec3(0.14, 0.16, 0.22), vec3(0.45, 0.38, 0.4), fv);
-        vec3 vidrio = mix(refl, vec3(0.03, 0.035, 0.04), step(0.5, h13(vec3(cid, fl, seed + 1.0))) * 0.55);
-        vec3 calida = vec3(1.0, 0.74, 0.44) * (0.55 + 0.45 * h13(vec3(cid, fl, seed + 2.0)));
-        vec3 c2 = mix(vidrio, calida, lit);
-        if (h13(vec3(cid, fl, seed + 3.0)) < 0.3) c2 = mix(c2, vec3(0.6, 0.53, 0.43) * (0.6 + 0.6 * lit), step(1.0 - 0.6 * h13(vec3(cid, fl, seed + 4.0)), (fv - wy0) / (wy1 - wy0)));
-        c2 = mix(c2, pared * 0.5, marco);
-        // a lo lejos: promedio de vidrio y pared
-        vec3 prom = mix(pared, vec3(0.2, 0.2, 0.24), ww * (wy1 - wy0) * 0.8);
-        float k = ven * lod;
-        col = mix(mix(prom, col, lod), c2, k);
-        fRough = mix(0.9, mix(0.04, 0.6, marco), k);
-        float met = (sid > 0.5 && sid < 1.5) ? 0.85 : 0.65;
-        fMetal = mix(0.0, mix(met, 0.0, marco) * (1.0 - lit), k);
-        fEmis = calida * lit * 0.9 * (1.0 - marco) * ven;
-      }
-    }
-    diffuseColor.rgb = col;
-  } else if (st > -1.5) {
-    float n = h13(floor(vPosW * 0.7));
-    diffuseColor.rgb *= 0.82 + 0.18 * n;
-    fRough = 0.95;
-  } else {
-    diffuseColor.rgb *= 0.9 + 0.1 * h13(floor(vPosW * 1.3));
-  }
-}
-`;

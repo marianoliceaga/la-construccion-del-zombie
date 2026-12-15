@@ -33,29 +33,82 @@ export function materialPersonaje() {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.7 });
   m.onBeforeCompile = (sh) => {
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aRough;\nvarying float vRough;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRough = aRough;');
+      .replace('#include <common>', '#include <common>\nattribute float aRough;\nvarying float vRough;\nvarying vec3 vPosL;')
+      .replace('#include <common>', '#include <common>\nattribute float aTipo;\nvarying float vTipo;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRough = aRough;\nvPosL = transformed;\nvTipo = aTipo;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vRough;')
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRough;');
+      .replace('#include <common>', `#include <common>
+varying float vRough;
+varying vec3 vPosL;
+varying float vTipo;
+float ph(vec3 p){ p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+float pn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+  return mix(mix(mix(ph(i), ph(i+vec3(1,0,0)), f.x), mix(ph(i+vec3(0,1,0)), ph(i+vec3(1,1,0)), f.x), f.y),
+             mix(mix(ph(i+vec3(0,0,1)), ph(i+vec3(1,0,1)), f.x), mix(ph(i+vec3(0,1,1)), ph(i+vec3(1,1,1)), f.x), f.y), f.z); }`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+float telaK = smoothstep(0.55, 0.7, vRough);
+float trama = pn(vPosL * vec3(260.0, 260.0, 260.0));
+float arrugas = pn(vPosL * vec3(9.0, 22.0, 9.0));
+diffuseColor.rgb *= 1.0 + telaK * ((trama - 0.5) * 0.16 + (arrugas - 0.5) * 0.22);
+float esPiel = 1.0 - step(0.5, abs(vTipo - 1.0));
+float esPelo = 1.0 - step(0.5, abs(vTipo - 2.0));
+float esJean = 1.0 - step(0.5, abs(vTipo - 3.0));
+// piel: manchas de rubor y poros
+float rubor = pn(vPosL * 14.0);
+diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.08, 0.9, 0.88), esPiel * smoothstep(0.45, 0.8, rubor) * 0.6);
+diffuseColor.rgb *= 1.0 + esPiel * (pn(vPosL * 180.0) - 0.5) * 0.06;
+// pelo: mechones estirados
+float hebra = pn(vec3(vPosL.x * 700.0, vPosL.y * 60.0, vPosL.z * 700.0));
+diffuseColor.rgb *= 1.0 + esPelo * (hebra - 0.5) * 0.55;
+// jean: sarga diagonal y desgaste en muslos y rodillas
+float sarga = step(0.5, fract((vPosL.x + vPosL.z) * 220.0 + vPosL.y * 220.0));
+float gaste = smoothstep(0.45, 0.85, pn(vPosL * vec3(7.0, 3.0, 7.0)));
+diffuseColor.rgb *= 1.0 + esJean * ((sarga - 0.5) * 0.14);
+diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.35, 1.4, 1.45) + 0.03, esJean * gaste * 0.45);`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRough;')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{
+  float hh = telaK * (trama * 0.0006 + arrugas * 0.004) + esPelo * hebra * 0.0012 + esJean * sarga * 0.00025;
+  vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
+  vec2 dh = vec2(dFdx(hh), dFdy(hh));
+  vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
+  float det = dot(sx, r1) * faceDirection;
+  normal = normalize(abs(det) * normal - sign(det) * (dh.x * r1 + dh.y * r2));
+}`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+{
+  // luz de borde cálida (contraluz del atardecer) que despega al personaje del fondo
+  float fr = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
+  totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.75, 0.5) * fr * 0.35;
+#if NUM_DIR_LIGHTS > 0
+  // piel: luz que se dispersa bajo la superficie en la zona de penumbra (tono rojizo)
+  float nl = dot(normal, directionalLights[0].direction);
+  float sss = smoothstep(-0.45, 0.1, nl) * (1.0 - smoothstep(0.1, 0.6, nl));
+  totalEmissiveRadiance += esPiel * diffuseColor.rgb * vec3(0.9, 0.28, 0.16) * sss * directionalLights[0].color * 0.12;
+#endif
+}`);
   };
+  m.customProgramCacheKey = () => 'personaje3';
   MATERIAL = m;
   return m;
 }
 
 // ---------------------------------------------------------------- cuerpo
 const col = new THREE.Color();
+// tipo de superficie por parte: 0 tela/otros, 1 piel, 2 pelo, 3 jean
+let TIPO = 0;
 function parte(geo, color, hueso, rough = 0.75) {
   const g = geo.index ? geo.toNonIndexed() : geo;
   if (g.attributes.uv) g.deleteAttribute('uv');
   if (g.attributes.uv1) g.deleteAttribute('uv1');
   const n = g.attributes.position.count;
   col.set(color);
-  const c = new Float32Array(n * 3), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), r = new Float32Array(n);
+  const c = new Float32Array(n * 3), si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), r = new Float32Array(n), tp = new Float32Array(n).fill(TIPO);
   for (let i = 0; i < n; i++) {
     c[i * 3] = col.r; c[i * 3 + 1] = col.g; c[i * 3 + 2] = col.b;
     si[i * 4] = hueso; sw[i * 4] = 1; r[i] = rough;
   }
+  g.setAttribute('aTipo', new THREE.BufferAttribute(tp, 1));
   g.setAttribute('color', new THREE.BufferAttribute(c, 3));
   g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
   g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
@@ -101,12 +154,16 @@ export function construirCuerpo(o) {
   const s = o.altura / 1.78;
   const w = o.ancho;
   const P = [];
-  const add = (geo, color, hueso, rough) => P.push(parte(geo, color, hueso, rough));
   const Y = (y) => y * s;
   const piel = o.zombie ? new THREE.Color(o.piel).lerp(new THREE.Color('#a9ae9c'), 0.35).getStyle() : o.piel;
   const esTraje = o.tipo === 'traje';
   const torso = esTraje ? o.traje : o.remera;
   const panza = o.panza;
+  const add = (geo, color, hueso, rough) => {
+    TIPO = color === piel ? 1 : color === o.pelo ? 2 : (color === o.pantalon && o.tipo !== 'traje') ? 3 : 0;
+    P.push(parte(geo, color, hueso, rough));
+    TIPO = 0;
+  };
 
   // ---- cabeza
   const cy = Y(1.655);
@@ -168,11 +225,11 @@ export function construirCuerpo(o) {
   }
   const anchoP = 0.2 * w;
   // pecho
-  add(segmento([0, Y(1.22), 0], [0, Y(1.46), 0], anchoP * 0.92, anchoP * 0.95, 18, 0.64), torso, H.pecho, 0.85);
+  add(segmento([0, Y(1.22), 0], [0, Y(1.46), 0], anchoP * 0.95, anchoP * 1.02, 20, 0.7), torso, H.pecho, 0.85);
   add(segmento([-0.17 * w, Y(1.42), 0], [0.17 * w, Y(1.42), 0], 0.075, 0.075, 12, 1).rotateY(0), torso, H.pecho, 0.85); // hombros
   for (const sx of [-1, 1]) add(esfera([sx * 0.175 * w, Y(1.42), 0], 0.075), torso, H.pecho, 0.85);
   // abdomen
-  add(segmento([0, Y(1.0), 0], [0, Y(1.24), 0], (0.172 + panza * 0.03) * w, anchoP * 0.92, 18, 0.66 + panza * 0.08), torso, H.columna, 0.85);
+  add(segmento([0, Y(1.0), 0], [0, Y(1.24), 0], (0.172 + panza * 0.03) * w, anchoP * 0.95, 20, 0.7 + panza * 0.08), torso, H.columna, 0.85);
   if (panza > 0.3) add(esfera([0, Y(1.1), 0.05 * panza], 0.15 * w, [1, 0.85, 0.75 + panza * 0.25]), torso, H.columna, 0.85);
   if (esTraje) {
     // camisa en V y corbata
@@ -220,9 +277,9 @@ export function construirCuerpo(o) {
   // ---- piernas
   for (const [sx, hm, hp, hf] of [[1, H.musloL, H.piernaL, H.pieL], [-1, H.musloR, H.piernaR, H.pieR]]) {
     const x = sx * 0.095;
-    add(segmento([x, Y(0.52), 0], [x, Y(0.97), 0], 0.066, 0.088, 12), o.pantalon, hm, 0.8);
-    add(esfera([x, Y(0.52), 0], 0.066), o.pantalon, hp, 0.8);
-    add(segmento([x, Y(0.1), -0.005], [x, Y(0.52), 0], 0.054, 0.066, 12), o.pantalon, hp, 0.8);
+    add(segmento([x, Y(0.52), 0], [x, Y(0.97), 0], 0.072, 0.1, 14), o.pantalon, hm, 0.8);
+    add(esfera([x, Y(0.52), 0], 0.072), o.pantalon, hp, 0.8);
+    add(segmento([x, Y(0.1), -0.005], [x, Y(0.52), 0], 0.06, 0.072, 14), o.pantalon, hp, 0.8);
     // zapato
     const zap = new THREE.CapsuleGeometry(0.052, 0.17, 4, 10);
     zap.rotateX(PI / 2);
@@ -239,19 +296,24 @@ export function construirCuerpo(o) {
   for (const [sx, hb, ha, hm] of [[1, H.brazoL, H.antebrazoL, H.manoL], [-1, H.brazoR, H.antebrazoR, H.manoR]]) {
     const hx = sx * 0.19 * w, ex = sx * 0.215 * w, mx = sx * 0.23 * w;
     if (esTraje) {
-      add(segmento([ex, Y(1.15), 0], [hx, Y(1.43), 0], 0.05, 0.062, 12), torso, hb, 0.85);
-      add(esfera([ex, Y(1.15), 0], 0.05), torso, ha, 0.85);
-      add(segmento([mx, Y(0.92), 0.005], [ex, Y(1.15), 0], 0.044, 0.05, 12), torso, ha, 0.85);
+      add(segmento([ex, Y(1.15), 0], [hx, Y(1.43), 0], 0.056, 0.068, 14), torso, hb, 0.85);
+      add(esfera([ex, Y(1.15), 0], 0.056), torso, ha, 0.85);
+      add(segmento([mx, Y(0.92), 0.005], [ex, Y(1.15), 0], 0.047, 0.056, 14), torso, ha, 0.85);
       add(segmento([mx, Y(0.9), 0.005], [mx, Y(0.925), 0.005], 0.041, 0.041, 10), o.camisa, ha, 0.6); // puño
     } else {
-      add(segmento([sx * 0.2 * w, Y(1.3), 0], [hx, Y(1.43), 0], 0.068, 0.068, 12), torso, hb, 0.9); // manga
-      add(segmento([ex, Y(1.15), 0], [sx * 0.2 * w, Y(1.31), 0], 0.042, 0.05, 12), piel, hb, 0.6);
-      add(esfera([ex, Y(1.15), 0], 0.043), piel, ha, 0.6);
-      add(segmento([mx, Y(0.92), 0.005], [ex, Y(1.15), 0], 0.036, 0.043, 12), piel, ha, 0.6);
+      add(segmento([sx * 0.205 * w, Y(1.28), 0], [hx, Y(1.43), 0], 0.074, 0.07, 14), torso, hb, 0.9); // manga
+      add(segmento([ex, Y(1.15), 0], [sx * 0.2 * w, Y(1.31), 0], 0.047, 0.057, 14), piel, hb, 0.6);
+      add(esfera([ex, Y(1.15), 0], 0.047), piel, ha, 0.6);
+      add(segmento([mx, Y(0.92), 0.005], [ex, Y(1.15), 0], 0.036, 0.048, 14), piel, ha, 0.6);
     }
     // mano
-    add(esfera([mx, Y(0.85), 0.012], 0.04, [0.75, 1.35, 1.05], 10, 8), piel, hm, 0.6);
-    add(esfera([mx - sx * 0.012, Y(0.87), 0.04], 0.016, [1, 1.6, 1], 6, 5), piel, hm, 0.6); // pulgar
+    add(esfera([mx, Y(0.865), 0.01], 0.042, [0.62, 1.05, 1.08], 12, 10), piel, hm, 0.6);          // palma
+    const dedos = new THREE.CapsuleGeometry(0.03, 0.05, 4, 10); dedos.scale(0.62, 1, 1.25);
+    dedos.rotateX(0.18); dedos.translate(mx, Y(0.8), 0.016);
+    add(dedos, piel, hm, 0.6);                                                                     // dedos juntos
+    const pul = new THREE.CapsuleGeometry(0.012, 0.035, 3, 8); pul.rotateX(0.5); pul.rotateZ(sx * 0.3);
+    pul.translate(mx - sx * 0.006, Y(0.85), 0.047);
+    add(pul, piel, hm, 0.6);                                                                       // pulgar
   }
 
   const g = mergeGeometries(P);

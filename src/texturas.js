@@ -107,7 +107,9 @@ export function texPasto() {
   return tex(c);
 }
 
-export function texCorteza() {
+export function texDeCanvas(c) { return tex(c); }
+export function texCorteza() { return tex(lienzoCorteza()); }
+export function lienzoCorteza() {
   // corteza de plátano: manchas claras y verdosas
   const r = rng(41);
   const [c, x] = lienzo(256);
@@ -123,7 +125,7 @@ export function texCorteza() {
     x.fill();
   }
   x.globalAlpha = 1;
-  return tex(c);
+  return c;
 }
 
 // Hojas de plátano (palmadas) con transparencia
@@ -307,4 +309,53 @@ export function atlasCalles(nombres) {
     uv.push([(i % COLS) / COLS, 1 - (Math.floor(i / COLS) + 1) / filas, 1 / COLS, 1 / filas]);
   });
   return { textura: tex(c, { repeat: false }), uv };
+}
+
+// Trencadís de los maceteros de la peatonal Sarmiento: venecitas y azulejos partidos de colores con pastina blanca.
+export function lienzoMosaico() {
+  const r = rng(77);
+  const W = 1024, H = 256;
+  const [c, x] = lienzo(W, H);
+  x.fillStyle = '#d9d4c8'; x.fillRect(0, 0, W, H);
+  const pal = ['#1f4fa3', '#2c8fc1', '#33a99a', '#e8c23a', '#e2782c', '#c8362d', '#f2efe6', '#5aa03c', '#7a3f8e', '#f0a6b4', '#163a6b'];
+  // franjas de color dominantes (guardas) + teselas sueltas
+  const banda = (y0, y1, cols) => {
+    for (let k = 0; k < (W * (y1 - y0)) / 70; k++) {
+      const cx = r() * W, cy = y0 + r() * (y1 - y0), s = 6 + r() * 10;
+      x.fillStyle = cols[(r() * cols.length) | 0];
+      x.beginPath();
+      const lados = 3 + ((r() * 3) | 0), a0 = r() * 6.28;
+      for (let j = 0; j < lados; j++) {
+        const a = a0 + (j / lados) * 6.28 + (r() - 0.5) * 0.5, rr = s * (0.6 + r() * 0.5);
+        const px = cx + Math.cos(a) * rr, py = cy + Math.sin(a) * rr;
+        j ? x.lineTo(px, py) : x.moveTo(px, py);
+      }
+      x.closePath(); x.fill();
+    }
+  };
+  banda(0, 40, ['#163a6b', '#1f4fa3', '#2c8fc1']);
+  banda(40, 210, pal);
+  banda(210, 256, ['#c8362d', '#e2782c', '#e8c23a']);
+  // flores grandes en el medio
+  for (let k = 0; k < 9; k++) {
+    const cx = (k + 0.5) * (W / 9) + (r() - 0.5) * 30, cy = 125 + (r() - 0.5) * 30;
+    const col = pal[(r() * 6) | 0];
+    for (let p = 0; p < 8; p++) {
+      const a = (p / 8) * 6.28;
+      x.fillStyle = p % 2 ? col : '#f2efe6';
+      x.beginPath(); x.ellipse(cx + Math.cos(a) * 26, cy + Math.sin(a) * 26, 16, 9, a, 0, 6.28); x.fill();
+    }
+    x.fillStyle = '#e8c23a'; x.beginPath(); x.arc(cx, cy, 13, 0, 6.28); x.fill();
+  }
+  // juntas: grilla irregular de pastina encima
+  x.strokeStyle = 'rgba(225,220,208,0.9)'; x.lineWidth = 2;
+  for (let k = 0; k < 900; k++) {
+    const cx = r() * W, cy = r() * H, a = r() * 6.28, l = 6 + r() * 12;
+    x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + Math.cos(a) * l, cy + Math.sin(a) * l); x.stroke();
+  }
+  // suciedad abajo
+  const g = x.createLinearGradient(0, H * 0.7, 0, H);
+  g.addColorStop(0, 'rgba(60,50,40,0)'); g.addColorStop(1, 'rgba(60,50,40,0.45)');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  return c;
 }

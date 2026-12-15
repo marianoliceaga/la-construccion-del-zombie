@@ -7,6 +7,7 @@ import { Sonido } from './audio.js';
 import { Entrada } from './entrada.js';
 import { Juego, DIF } from './juego.js';
 import { abreviar } from './texturas.js';
+import { Post } from './post.js';
 
 const $ = (id) => document.getElementById(id);
 const esperarCuadro = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
@@ -16,9 +17,9 @@ const fmtTiempo = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).pad
 const tactil = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && 'ontouchstart' in window);
 if (tactil) document.body.classList.add('es-tactil');
 const PRESETS = {
-  alta: { nivel: 'alta', lejos: 330, sombras: 2048, sombraArboles: true, ratio: 2, aa: true },
-  media: { nivel: 'media', lejos: 260, sombras: 1024, sombraArboles: false, ratio: 1.5, aa: true },
-  baja: { nivel: 'baja', lejos: 200, sombras: 1024, sombraArboles: false, ratio: 1.25, aa: false },
+  alta: { nivel: 'alta', lejos: 480, sombras: 4096, sombraArboles: true, ratio: 1.5, aa: true, post: 'alta', detalle: 2 },
+  media: { nivel: 'media', lejos: 340, sombras: 2048, sombraArboles: true, ratio: 1.25, aa: true, post: 'media', detalle: 1 },
+  baja: { nivel: 'baja', lejos: 230, sombras: 1024, sombraArboles: false, ratio: 1, aa: false, post: 'baja', detalle: 0 },
 };
 const eleccion = localStorage.getItem('lcdz-calidad') || 'auto';
 function calidadAuto() {
@@ -72,7 +73,7 @@ async function cargarMapa() {
 }
 
 // ------------------------------------------------------------------ arranque
-let renderer, camara, esc, m2, mapa, juego, sonido, entrada, minimapa;
+let renderer, post, camara, esc, m2, mapa, juego, sonido, entrada, minimapa;
 const reloj = { t: performance.now(), start() { this.t = performance.now(); }, getDelta() { const n = performance.now(), d = (n - this.t) / 1000; this.t = n; return d; } };
 
 async function arrancar() {
@@ -85,11 +86,11 @@ async function arrancar() {
   barraCarga(0.58);
   await esperarCuadro();
 
-  renderer = new THREE.WebGLRenderer({ canvas: $('escena'), antialias: Q.aa, powerPreference: 'high-performance' });
+  renderer = new THREE.WebGLRenderer({ canvas: $('escena'), antialias: false, powerPreference: 'high-performance', stencil: false });
   renderer.setPixelRatio(Math.min(devicePixelRatio, Q.ratio));
   renderer.setSize(innerWidth, innerHeight, false);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.9;
+  renderer.toneMappingExposure = 0.8;
   renderer.shadowMap.enabled = Q.sombras > 0;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   camara = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.25, 12000);
@@ -97,7 +98,9 @@ async function arrancar() {
   m2 = new Mundo2D(mapa);
   barraCarga(0.66);
   await esperarCuadro();
-  esc = new Escenario(renderer, mapa, m2, { nivel: Q.nivel, lejos: Q.lejos, sombras: Q.sombras, sombraArboles: Q.sombraArboles });
+  esc = new Escenario(renderer, mapa, m2, { nivel: Q.nivel, lejos: Q.lejos, sombras: Q.sombras, sombraArboles: Q.sombraArboles, detalle: Q.detalle });
+  post = new Post(renderer, esc.scene, camara, Q);
+  post.ocultarEnAO(...esc.sinAO);
   barraCarga(0.86);
   await esperarCuadro();
   const fabrica = new Fabrica(Q.sombras > 0);
@@ -105,7 +108,7 @@ async function arrancar() {
   entrada = new Entrada();
   juego = new Juego({ esc, m2, mapa, camara, fabrica, sonido, ui: UI });
   minimapa = new Minimapa(mapa, $('minimapa'));
-  if (import.meta.env.DEV) window.__lcdz = { juego, esc, m2, camara, renderer, entrada };
+  if (import.meta.env.DEV) window.__lcdz = { juego, esc, m2, camara, renderer, entrada, post };
   barraCarga(0.94);
   await esperarCuadro();
 
@@ -118,7 +121,7 @@ async function arrancar() {
   juego.prota.mesh.position.set(0, 0.2, -8);
   ubicarCamaraMenu(0);
   renderer.compile(esc.scene, camara);
-  renderer.render(esc.scene, camara);
+  post.render(0);
   esc.scene.remove(p1.mesh, p2.mesh);
   juego.prota.mesh.visible = false;
   barraCarga(1);
@@ -141,21 +144,27 @@ function ubicarCamaraMenu(dt) {
 }
 
 // ------------------------------------------------------------------ resolución dinámica
-let acum = 0, cuadros = 0, ratio = Math.min(devicePixelRatio, Q.ratio);
+// En modo automático, si la GPU no llega, primero se apagan los efectos más caros
+// (oclusión ambiental, después bloom) y recién después se baja la resolución.
+let acum = 0, cuadros = 0, ventanas = 0, ratio = Math.min(devicePixelRatio, Q.ratio);
 function resolucionDinamica(dt) {
   if (eleccion !== 'auto') return;
   acum += dt; cuadros++;
   if (acum < 2.5) return;
   const ms = (acum / cuadros) * 1000;
   acum = 0; cuadros = 0;
+  if (++ventanas <= 2) return; // ignora los primeros segundos (compilación de shaders)
   const max = Math.min(devicePixelRatio, Q.ratio);
   let nuevo = ratio;
+  if (ms > 40 && post.degradar()) return;
+  if (ms > 26 && ratio <= Math.min(max, 1) && post.degradar()) return;
   if (ms > 26) nuevo = Math.max(0.6, ratio - 0.2);
   else if (ms < 14 && ratio < max) nuevo = Math.min(max, ratio + 0.1);
   if (Math.abs(nuevo - ratio) > 0.01) {
     ratio = nuevo;
     renderer.setPixelRatio(ratio);
     renderer.setSize(innerWidth, innerHeight, false);
+    post.ajustar();
   }
 }
 
@@ -177,7 +186,7 @@ function bucle() {
     minimapa.dibujar(juego);
   }
   esc.actualizar(dt, camara);
-  renderer.render(esc.scene, camara);
+  post.render(dt);
   resolucionDinamica(dt);
 }
 
@@ -570,6 +579,7 @@ function chequearOrientacion() {
 function ajustar() {
   const w = innerWidth, h = innerHeight;
   renderer.setSize(w, h, false);
+  post.ajustar();
   camara.aspect = w / h;
   camara.fov = w < h ? 80 : 62;
   camara.updateProjectionMatrix();
