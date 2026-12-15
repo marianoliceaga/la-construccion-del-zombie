@@ -120,6 +120,7 @@ export class Escenario {
     this.animables = [];
     this.tiempo = 0;
     this.sinAO = [];
+    this.lodArboles = CH * (this.calidad.detalle >= 2 ? 1.05 : 0.6);
     this.materiales();
     this.cielo();
     this.suelo();
@@ -136,6 +137,8 @@ export class Escenario {
     this.vallas();
     DET.autos(this);
     DET.podotactiles(this);
+    DET.cafes(this);
+    DET.cables(this);
     this.escudo();
     this.cordillera();
     this.armarChunks();
@@ -188,12 +191,12 @@ export class Escenario {
     const cCorteza = TX.lienzoCorteza();
     const tCo = TX.texDeCanvas(cCorteza);
     M.corteza = new THREE.MeshStandardMaterial({ map: tCo, normalMap: PBR.normalDeCanvas(cCorteza, 3), roughness: 0.92, color: 0xb0a898 });
-    // el mismo mesh lleva el núcleo opaco de la copa (aCopa = 1): verde oscuro, sin textura de corteza
+    // el mismo mesh lleva el núcleo de la copa (aCopa = 1): no se dibuja, solo proyecta la sombra densa del follaje
     M.corteza.onBeforeCompile = (sh) => {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aCopa;\nvarying float vCopa;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCopa = aCopa;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vCopa;')
-        .replace('#include <color_fragment>', '#include <color_fragment>\nif (vCopa > 0.5) diffuseColor.rgb = vec3(0.07, 0.1, 0.035);');
+        .replace('#include <color_fragment>', '#include <color_fragment>\nif (vCopa > 0.5) discard;');
     };
     M.corteza.customProgramCacheKey = () => 'cortezaCopa';
     const tH = TX.texHojas(); tH.repeat.set(2, 2);
@@ -685,31 +688,18 @@ export class Escenario {
       }
       const madera = mergeGeometries(partes.map((g) => { g.deleteAttribute('uv'); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2).map((_, i) => (i % 2 ? g.attributes.position.getY(i >> 1) * 0.35 : (Math.atan2(g.attributes.position.getZ(i >> 1), g.attributes.position.getX(i >> 1)) / PI) * 0.5 + 0.5)), 2)); return conAtributo(g, 0); }));
       // núcleo opaco de la copa (da sombra y cuerpo)
-      const nuc = racimo(1, rr); nuc.scale(rh * 0.5, rv * 0.38, rh * 0.5); nuc.translate(0, cy + rv * 0.08, 0);
+      const nuc = racimo(1, rr); nuc.scale(rh * 0.68, rv * 0.55, rh * 0.68); nuc.translate(0, cy, 0);
       const tronco = mergeGeometries([madera, conAtributo(nuc, 1)]);
       tronco.computeVertexNormals();
 
-      // racimos de hojas dentro de la envolvente de la copa
-      const lr = [];
+      // racimos de hojas dentro de la envolvente de la copa (versión cercana y versión liviana para lejos)
+      const lr = [], lrLejos = [];
       const c = new THREE.Vector3(0, cy, 0), tmp = new THREE.Vector3(), rot = new THREE.Euler();
-      for (let i = 0; i < E.n; i++) {
-        let dx, dy, dz, l;
-        do { dx = rr() * 2 - 1; dy = rr() * 2 - 1; dz = rr() * 2 - 1; l = dx * dx + dy * dy + dz * dz; } while (l > 1 || l < 0.02);
-        l = Math.sqrt(l);
-        const f = (0.62 + 0.38 * Math.sqrt(rr())) / l;
-        dx *= f; dy *= f; dz *= f;
-        if (dy < -0.35) dy = -0.35 + (dy + 0.35) * 0.4; // la copa es más chata abajo
-        const s = E.tam[0] + rr() * (E.tam[1] - E.tam[0]);
-        const g = racimo(det, rr);
-        g.scale(s, s * 0.78, s);
-        rot.set((rr() - 0.5) * 0.8, rr() * PI * 2, (rr() - 0.5) * 0.8);
-        g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(rot));
-        g.translate(dx * rh, cy + dy * rv, dz * rh);
+      const preparar = (g, tinte, verdor) => {
         g.computeVertexNormals();
         // normales mezcladas con las de la copa (sombreado suave de conjunto) + oclusión interna
         const P = g.attributes.position, N = g.attributes.normal;
         const col = new Float32Array(P.count * 3);
-        const tinte = 0.9 + rr() * 0.2, verdor = 0.94 + rr() * 0.12;
         for (let k = 0; k < P.count; k++) {
           tmp.set((P.getX(k) - c.x) / rh, (P.getY(k) - c.y) / rv, (P.getZ(k) - c.z) / rh);
           const dist = Math.min(1.2, tmp.length());
@@ -721,10 +711,28 @@ export class Escenario {
           col[k * 3] = ao * tinte; col[k * 3 + 1] = ao * tinte * verdor; col[k * 3 + 2] = ao * tinte;
         }
         g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-        lr.push(g);
+        return g;
+      };
+      for (let i = 0; i < E.n; i++) {
+        let dx, dy, dz, l;
+        do { dx = rr() * 2 - 1; dy = rr() * 2 - 1; dz = rr() * 2 - 1; l = dx * dx + dy * dy + dz * dz; } while (l > 1 || l < 0.02);
+        l = Math.sqrt(l);
+        const f = (0.62 + 0.38 * Math.sqrt(rr())) / l;
+        dx *= f; dy *= f; dz *= f;
+        if (dy < -0.35) dy = -0.35 + (dy + 0.35) * 0.4; // la copa es más chata abajo
+        const s = E.tam[0] + rr() * (E.tam[1] - E.tam[0]);
+        rot.set((rr() - 0.5) * 0.8, rr() * PI * 2, (rr() - 0.5) * 0.8);
+        const m = new THREE.Matrix4().makeRotationFromEuler(rot);
+        m.premultiply(new THREE.Matrix4().makeTranslation(dx * rh, cy + dy * rv, dz * rh));
+        m.multiply(new THREE.Matrix4().makeScale(s, s * 0.78, s));
+        const tinte = 0.9 + rr() * 0.2, verdor = 0.94 + rr() * 0.12;
+        const semilla = rr() * 1e6;
+        lr.push(preparar(racimo(det, TX.rng(semilla)).applyMatrix4(m), tinte, verdor));
+        if (i % 3 !== 2) lrLejos.push(preparar(racimo(0, TX.rng(semilla)).applyMatrix4(m.clone().multiply(new THREE.Matrix4().makeScale(1.12, 1.12, 1.12))), tinte, verdor));
       }
       const hojas = mergeGeometries(lr);
-      return { tronco, hojas };
+      const hojasLejos = mergeGeometries(lrLejos);
+      return { tronco, hojas, hojasLejos };
     });
 
     // especie por tramo de cuadra (las calles mendocinas suelen tener una especie dominante)
@@ -764,6 +772,9 @@ export class Escenario {
           iT.setColorAt(k, ct);
         });
         for (const im of [iC, iT]) { im.computeBoundingSphere(); im.receiveShadow = true; c.grupo.add(im); }
+        (c.lodHojas ||= []).push({ im: iC, cerca: G.hojas, lejos: G.hojasLejos });
+        // el pase de AO no respeta el alphaTest de las hojas ni el núcleo invisible: los árboles quedan fuera
+        this.sinAO.push(iC, iT);
         (c.menores ||= []).push(iC, iT);
         iT.castShadow = sombraArboles;
       });
@@ -1199,6 +1210,41 @@ export class Escenario {
       m.renderOrder = -1;
       grupo.add(m);
     });
+    // silueta del Gran Mendoza: techos bajos, copas de árboles y alguna torre perdiéndose en la bruma.
+    // Evita que la llanura más allá de la distancia de dibujado parezca un mar.
+    {
+      const R = 980, N = 1600;
+      const rr = TX.rng(1234);
+      const pos = [], col = [], idx = [];
+      const bajo = new THREE.Color(0x8a8c98), alto = new THREE.Color(0x737683), copa = new THREE.Color(0x747a7a);
+      let a = 0, v = 0;
+      const pared = (a0, a1, h, c) => {
+        const x0 = Math.sin(a0) * R, z0 = -Math.cos(a0) * R, x1 = Math.sin(a1) * R, z1 = -Math.cos(a1) * R;
+        const b = pos.length / 3;
+        pos.push(x0, -30, z0, x1, -30, z1, x1, h, z1, x0, h, z0);
+        for (const k of [0, 0, 1, 1]) { const cc = k ? c : bajo; col.push(cc.r, cc.g, cc.b); }
+        idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+      };
+      while (a < PI * 2) {
+        const w = (8 + rr() * 40) / R;
+        const t = rr();
+        let h, c;
+        if (t < 0.45) { h = 9 + rr() * 6; c = copa; }               // arboleda
+        else if (t < 0.93) { h = 5 + rr() * 9; c = alto; }          // casas y galpones
+        else { h = 22 + rr() * 38; c = alto; }                      // edificio en altura
+        // las copas se arman con varios bultos
+        if (c === copa) { const n = 3 + ((rr() * 3) | 0); for (let k = 0; k < n; k++) pared(a + (w * k) / n, a + (w * (k + 1)) / n, h * (0.8 + rr() * 0.3), c); }
+        else pared(a, a + w, h, c.clone().lerp(bajo, rr() * 0.3));
+        a += w; v++;
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      g.setIndex(idx);
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide }));
+      m.renderOrder = -1;
+      grupo.add(m);
+    }
     this.scene.add(grupo);
     this.cordilleraG = grupo;
     this.sinAO.push(grupo);
@@ -1251,6 +1297,8 @@ export class Escenario {
       const d = Math.hypot(c.cx - cx, c.cy - cy);
       c.grupo.visible = d < lejos;
       if (c.menores) { const v = d < lejosMenor; for (const m of c.menores) m.visible = v; }
+      // copas livianas para los árboles lejanos
+      if (c.lodHojas) { const cerca = d < this.lodArboles; for (const o of c.lodHojas) o.im.geometry = cerca ? o.cerca : o.lejos; }
     }
   }
 }
