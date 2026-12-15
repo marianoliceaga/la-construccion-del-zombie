@@ -467,6 +467,8 @@ export function cafes(esc) {
           if (tp !== T.VEREDA && tp !== T.ASFALTO) continue;
           if (sets.some((o) => Math.hypot(o.x - x, o.y - y) < 3)) continue;
           if (mapa.bancos.some((b) => Math.hypot(b[0] - x, b[1] - y) < 2.6)) continue;
+          if (esc.pergola && Math.hypot(esc.pergola.x - x, esc.pergola.y - y) < 6.5) continue;
+          if (mapa.trees.some((a) => Math.abs(a[0] - x) < 2.2 && Math.abs(a[1] - y) < 2.2)) continue;
           sets.push({ x, y, h: tp === T.VEREDA ? 0.2 : 0.03, ang: r() * PI, color: r() < 0.7 ? '#b3151b' : ['#1e4d2b', '#f0ece0', '#1c3a6b'][(r() * 3) | 0] });
         }
       }
@@ -502,4 +504,112 @@ export function cafes(esc) {
   instancias(esc, sets, geoLona, mLona, { sombra: esc.calidad.detalle >= 1, colores: true });
   instancias(esc, sets, geoMuebles, mMuebles, { sombra: esc.calidad.detalle >= 2 });
   for (const o of sets) m2.agregarBajo(o.x, o.y, o.ang, 0.9, 0.9, 0.9);
+}
+
+// ---------------------------------------------------------------- peatonal Sarmiento: guardas claras en zigzag y pérgola roja
+// En la peatonal renovada los adoquines grises oscuros están cruzados por franjas de piedra clara
+// en diagonal, y en el medio hay una pérgola de columnas rojas cubierta de enredadera.
+export function peatonalSarmiento(esc) {
+  const mapa = esc.mapa, M = esc.M;
+  const pos = [], uv = [], idx = [];
+  const franja = (ax, ay, bx, by, ancho) => {
+    const L = Math.hypot(bx - ax, by - ay), ux = (bx - ax) / L, uy = (by - ay) / L, nx = -uy * ancho / 2, ny = ux * ancho / 2;
+    const b = pos.length / 3;
+    for (const [x, y] of [[ax + nx, ay + ny], [bx + nx, by + ny], [bx - nx, by - ny], [ax - nx, ay - ny]]) { pos.push(x, 0.045, -y); uv.push(x, y); }
+    idx.push(b, b + 2, b + 1, b, b + 3, b + 2);
+  };
+  let mejor = null;
+  mapa.streets.forEach((s) => {
+    if (s.t !== 'ped') return;
+    const p = s.p, w = s.w, m = w / 2 - 0.4;
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const ax = p[i], ay = p[i + 1], bx = p[i + 2], by = p[i + 3];
+      const L = Math.hypot(bx - ax, by - ay);
+      const ux = (bx - ax) / L, uy = (by - ay) / L, nx = -uy, ny = ux;
+      if (mapa.names[s.n] === 'Sarmiento' && (!mejor || L > mejor.L)) mejor = { ax, ay, ux, uy, nx, ny, L, w };
+      // bordes claros a lo largo y zigzag de lado a lado
+      franja(ax + nx * m, ay + ny * m, bx + nx * m, by + ny * m, 0.3);
+      franja(ax - nx * m, ay - ny * m, bx - nx * m, by - ny * m, 0.3);
+      const paso = 2 * m * Math.tan((38 * PI) / 180);
+      let lado = 1;
+      for (let t = 2; t + paso < L - 2; t += paso) {
+        franja(ax + ux * t + nx * m * lado, ay + uy * t + ny * m * lado, ax + ux * (t + paso) - nx * m * lado, ay + uy * (t + paso) - ny * m * lado, 0.45);
+        lado = -lado;
+      }
+    }
+  });
+  if (pos.length) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx); g.computeVertexNormals();
+    const mat = M.vereda.clone();
+    mat.color = new THREE.Color(0xf2ede2);
+    mat.polygonOffset = true; mat.polygonOffsetFactor = -2;
+    const m = new THREE.Mesh(g, mat); m.receiveShadow = true;
+    esc.scene.add(m);
+  }
+  if (!mejor) return;
+  // pérgola en el tramo más largo, sobre una plataforma baja de piedra
+  const { ax, ay, ux, uy, L } = mejor;
+  const tp = L * 0.5 + 6.5; // entre dos maceteros
+  const cx = ax + ux * tp, cy = ay + uy * tp, ang = Math.atan2(uy, ux);
+  const grupo = new THREE.Group();
+  grupo.position.set(cx, 0.03, -cy); grupo.rotation.y = ang;
+  const A = 5.2, B = 4.0, H = 3.3; // largo (a lo largo de la calle), ancho, alto
+  const mRojo = new THREE.MeshStandardMaterial({ color: 0x9b1b1e, roughness: 0.55 });
+  const mGris = new THREE.MeshStandardMaterial({ color: 0x34383c, roughness: 0.6, metalness: 0.4 });
+  const plat = new THREE.Mesh(new THREE.BoxGeometry(A + 1.6, 0.16, B + 1.6), M.vereda);
+  plat.position.y = 0.08; plat.receiveShadow = plat.castShadow = true; grupo.add(plat);
+  const cols = [];
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const c = new THREE.CylinderGeometry(0.2, 0.2, H, 14); c.translate(sx * A / 2, H / 2 + 0.16, sz * B / 2); cols.push(c);
+  }
+  const mc = new THREE.Mesh(mergeGeometries(cols), mRojo); mc.castShadow = mc.receiveShadow = true; grupo.add(mc);
+  const vigas = [];
+  for (const sz of [-1, 1]) { const v = new THREE.BoxGeometry(A + 1.2, 0.22, 0.14); v.translate(0, H + 0.16, sz * B / 2); vigas.push(v); }
+  for (let k = 0; k <= 10; k++) { const v = new THREE.BoxGeometry(0.08, 0.12, B + 1.0); v.translate(-A / 2 - 0.4 + (k / 10) * (A + 0.8), H + 0.33, 0); vigas.push(v); }
+  const mv = new THREE.Mesh(mergeGeometries(vigas), mGris); mv.castShadow = true; grupo.add(mv);
+  // enredadera: racimos de hojas tendidos sobre el techo y colgando por los bordes
+  const r = rng(91), racimos = [];
+  for (let k = 0; k < 90; k++) {
+    const g = new THREE.IcosahedronGeometry(0.6 + r() * 0.5, 1);
+    const borde = k > 62;
+    const x = (r() - 0.5) * (A + 1.4), z = borde ? (r() < 0.5 ? -1 : 1) * (B / 2 + 0.3) : (r() - 0.5) * (B + 1.2);
+    g.scale(1.3, borde ? 1.1 : 0.45, 1.3);
+    g.translate(x, H + (borde ? 0.0 : 0.55) + r() * 0.2, z);
+    racimos.push(g);
+  }
+  const mHoja = new THREE.MeshStandardMaterial({ map: M.hojas.map, alphaTest: 0.4, side: THREE.DoubleSide, color: 0xb6d27a, roughness: 0.85 });
+  const mh = new THREE.Mesh(mergeGeometries(racimos), mHoja); mh.castShadow = true; grupo.add(mh);
+  esc.scene.add(grupo);
+  esc.sinAO.push(mh);
+  // columnas sólidas para la colisión
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const lx = sx * A / 2, lz = sz * B / 2;
+    // local (x a lo largo, z = -y lateral en el mapa) -> mapa
+    const x = cx + ux * lx + uy * lz, y = cy + uy * lx - ux * lz;
+    esc.m2.agregarBajo(x, y, ang, 0.25, 0.25, 3);
+  }
+  esc.pergola = { x: cx, y: cy };
+  // arbolado de la peatonal: dos hileras en cazuelas, como en la foto (la calle queda techada por las copas)
+  const rt = rng(515);
+  mapa.streets.forEach((s) => {
+    if (s.t !== 'ped' || mapa.names[s.n] !== 'Sarmiento') return;
+    const p = s.p, off = s.w / 2 - 0.9;
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const ax = p[i], ay = p[i + 1], bx = p[i + 2], by = p[i + 3];
+      const L = Math.hypot(bx - ax, by - ay);
+      if (L < 6) continue;
+      const ux = (bx - ax) / L, uy = (by - ay) / L, nx = -uy, ny = ux;
+      for (const lado of [1, -1]) for (let t = 3 + rt() * 2; t < L - 3; t += 7 + rt() * 2) {
+        const x = ax + ux * t + nx * off * lado, y = ay + uy * t + ny * off * lado;
+        if (Math.hypot(x - cx, y - cy) < 6) continue;
+        const tp = esc.m2.tipo(x, y);
+        if (tp !== T.ASFALTO && tp !== T.VEREDA) continue;
+        mapa.trees.push([x, y, 0.8 + rt() * 0.25]);
+        esc.m2.agregarBajo(x, y, 0, 0.3, 0.3, 3);
+      }
+    }
+  });
 }

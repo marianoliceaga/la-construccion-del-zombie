@@ -250,14 +250,15 @@ export function peatonal(n = 1024) {
   const r = rng(41), { ruido, fbm } = crearRuido(43);
   const L = new Capa(n);
   const U = 24, px = n / U; // unidades de 10 cm
-  const tonos = ['#9c9892', '#a5a19a', '#928e88', '#aaa49c', '#97938c'].map(hex);
-  const rojos = ['#8a5446', '#94604c', '#a3825e'].map(hex);
+  // gris oscuro como en la peatonal renovada (foto 2015), con alguna pieza más clara o terrosa
+  const tonos = ['#6f6d6a', '#77746f', '#686663', '#7d7a74', '#72706b'].map(hex);
+  const rojos = ['#7a6458', '#8a8378', '#6b5f55'].map(hex);
   const piezas = new Map();
   const pieza = (id) => {
     let p = piezas.get(id);
     if (!p) {
       const esp = r();
-      p = { c: esp < 0.035 ? rojos[(r() * rojos.length) | 0] : tonos[(r() * tonos.length) | 0], v: (r() - 0.5) * 0.06, ax: (r() - 0.5) * 0.6, ay: (r() - 0.5) * 0.6, rota: r() < 0.025 };
+      p = { c: esp < 0.05 ? rojos[(r() * rojos.length) | 0] : tonos[(r() * tonos.length) | 0], v: (r() - 0.5) * 0.06, ax: (r() - 0.5) * 0.6, ay: (r() - 0.5) * 0.6, rota: r() < 0.025 };
       piezas.set(id, p);
     }
     return p;

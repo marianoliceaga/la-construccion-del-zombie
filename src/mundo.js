@@ -129,6 +129,7 @@ export class Escenario {
     this.techosInfo = [];
     this.edificios();
     DET.techos(this, this.techosInfo);
+    DET.peatonalSarmiento(this);
     this.arboles();
     this.faroles();
     this.carteles();

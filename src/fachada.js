@@ -54,11 +54,19 @@ vec3 interior(vec3 p, vec3 d, vec3 dims, float s, float tipo, float prendida, ou
     c = pared;
     if (tipo > 0.5 && tipo < 1.5) {
       // estanterías con mercadería
-      float fila = floor(q.y / 0.42);
-      float prod = h13(vec3(floor(q.x * 4.0), fila, s));
+      // estantes con tablas, fondo en sombra y paquetes de distintas alturas
+      float fila = floor(q.y / 0.42), fy = fract(q.y / 0.42);
+      float px = q.x * 9.0, ix = floor(px);
+      float prod = h13(vec3(floor(ix / (1.0 + floor(h13(vec3(fila, s, 5.0)) * 3.0))), fila, s));
+      float alto = 0.45 + 0.4 * h13(vec3(ix, fila, s + 4.0));
       vec3 pc = vec3(h13(vec3(prod, 1.0, s)), h13(vec3(prod, 2.0, s)), h13(vec3(prod, 3.0, s)));
-      pc = mix(vec3(dot(pc, vec3(0.33))), pc, 0.55);
-      c = mix(c, pc * 0.7 + 0.12, step(0.3, q.y) * step(q.y, 2.3) * step(0.08, fract(q.y / 0.42)));
+      pc = mix(vec3(dot(pc, vec3(0.33))), pc, 0.45) * 0.6 + 0.1;
+      pc *= 0.75 + 0.35 * clamp((fy - 0.08) / alto, 0.0, 1.0);
+      float lleno = step(0.08, fy) * step(fy, 0.08 + alto * 0.85) * step(0.06, fract(px)) * step(fract(px), 0.95);
+      vec3 cs = mix(c * 0.45, pc, lleno);
+      cs = mix(cs, vec3(0.5, 0.48, 0.45), step(fy, 0.06));
+      cs *= 1.0 - 0.35 * smoothstep(0.78, 1.0, fy);
+      c = mix(c, cs, step(0.3, q.y) * step(q.y, 2.3));
     } else {
       float mx = h13(vec3(s, 7.0, 1.0)) * dims.x * 0.5, mw = 0.9 + h13(vec3(s, 8.0, 1.0)) * 1.4;
       float mueble = step(mx, q.x) * step(q.x, mx + mw) * step(q.y, 0.8 + 0.9 * step(0.7, h13(vec3(s, 9.0, 2.0))));
