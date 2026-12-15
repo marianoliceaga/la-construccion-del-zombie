@@ -17,9 +17,9 @@ const fmtTiempo = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).pad
 const tactil = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && 'ontouchstart' in window);
 if (tactil) document.body.classList.add('es-tactil');
 const PRESETS = {
-  alta: { nivel: 'alta', lejos: 380, sombras: 4096, sombraArboles: true, ratio: 1.5, aa: true, post: 'alta', detalle: 2 },
-  media: { nivel: 'media', lejos: 290, sombras: 2048, sombraArboles: true, ratio: 1.25, aa: true, post: 'media', detalle: 1 },
-  baja: { nivel: 'baja', lejos: 210, sombras: 1024, sombraArboles: false, ratio: 1, aa: false, post: 'baja', detalle: 0 },
+  alta: { nivel: 'alta', lejos: 480, sombras: 4096, sombraArboles: true, ratio: 1.5, aa: true, post: 'alta', detalle: 2 },
+  media: { nivel: 'media', lejos: 340, sombras: 2048, sombraArboles: true, ratio: 1.25, aa: true, post: 'media', detalle: 1 },
+  baja: { nivel: 'baja', lejos: 230, sombras: 1024, sombraArboles: false, ratio: 1, aa: false, post: 'baja', detalle: 0 },
 };
 const eleccion = localStorage.getItem('lcdz-calidad') || 'auto';
 function calidadAuto() {

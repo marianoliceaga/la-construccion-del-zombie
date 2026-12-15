@@ -135,6 +135,7 @@ export class Escenario {
     this.bancos();
     this.vallas();
     DET.autos(this);
+    DET.podotactiles(this);
     this.escudo();
     this.cordillera();
     this.armarChunks();
@@ -274,7 +275,7 @@ export class Escenario {
     pm.dispose();
 
     const lejos = this.calidad.lejos;
-    sc.fog = new THREE.Fog(0x9c97a6, lejos * 0.62, lejos);
+    sc.fog = new THREE.Fog(0x8a8c98, lejos * 0.55, lejos);
 
     const hemi = new THREE.HemisphereLight(0xa9b6d6, 0x6b5242, 0.75);
     sc.add(hemi);
@@ -430,7 +431,7 @@ export class Escenario {
       revoque: ['#e9dcc3', '#dcb991', '#d9a07f', '#efe7da', '#bdb6ab', '#c98763', '#e3cf94', '#b9c2a8', '#d7c7b0', '#c9b7a3'],
       torre: ['#a4a7a8', '#cdbfa8', '#8f9496', '#b7ab98', '#d6d0c4'],
       vidrio: ['#38444e', '#2f3b3a', '#46515c'],
-      ladrillo: ['#8a5040', '#94604a', '#7c4a3a'],
+      ladrillo: ['#7e4c3e', '#8a5a4a', '#704537'],
       interior: ['#8a8178', '#77706a'],
     };
     const col = new THREE.Color();
@@ -682,6 +683,7 @@ export class Escenario {
         iC.setColorAt(k, cc);
       });
       for (const im of [iC, iN, iT]) { im.computeBoundingSphere(); im.receiveShadow = true; c.grupo.add(im); }
+      (c.menores ||= []).push(iC, iN, iT);
       iN.castShadow = sombraArboles; iT.castShadow = sombraArboles;
     }
   }
@@ -1046,7 +1048,7 @@ export class Escenario {
   // ------------------------------------------------------------------ cordillera de los Andes
   cordillera() {
     // Los Andes al oeste, a contraluz del atardecer: siluetas azuladas que nacen de la bruma
-    const bruma = new THREE.Color(0x9c97a6);
+    const bruma = new THREE.Color(0x8a8c98);
     const capas = [
       { dist: 3800, hmin: 0.05, hmax: 0.135, col: new THREE.Color(0x5d6079), nieve: 0.1, seed: 3 },
       { dist: 3000, hmin: 0.03, hmax: 0.08, col: new THREE.Color(0x3e4058), nieve: 9, seed: 5 },
@@ -1111,7 +1113,7 @@ export class Escenario {
       vereda: [this.M.vereda, false, true], plaza: [this.M.plaza, false, true], cordon: [this.M.cordon, false, true],
       pasto: [this.M.pasto, false, true], canal: [this.M.canal, false, true], agua: [this.M.agua, false, true],
       linea: [this.M.linea, false, true], lineaA: [this.M.lineaAmarilla, false, true], cartel: [this.M.cartel, false, false],
-      metalOscuro: [this.M.metalOscuro, true, true], calle: [this.M.calle, false, false], toldo: [this.M.toldo, true, true],
+      metalOscuro: [this.M.metalOscuro, true, true], calle: [this.M.calle, false, false], toldo: [this.M.toldo, true, true], podo: [this.M.podo, false, true],
     };
     for (const c of this.chunks.values()) {
       for (const [clave, geos] of c.geos) {
@@ -1146,9 +1148,12 @@ export class Escenario {
     this.cordilleraG.position.set(camara.position.x, 0, camara.position.z);
     const lejos = this.calidad.lejos + CH;
     const cx = camara.position.x, cy = -camara.position.z;
+    // los objetos chicos (árboles, autos, tanques) se recortan antes que los edificios
+    const lejosMenor = this.calidad.lejos * 0.62 + CH * 0.5;
     for (const c of this.chunks.values()) {
       const d = Math.hypot(c.cx - cx, c.cy - cy);
       c.grupo.visible = d < lejos;
+      if (c.menores) { const v = d < lejosMenor; for (const m of c.menores) m.visible = v; }
     }
   }
 }

@@ -48,6 +48,7 @@ function instancias(esc, lista, geo, mat, { sombra = false, colores = null } = {
     im.castShadow = sombra;
     im.receiveShadow = true;
     c.grupo.add(im);
+    (c.menores ||= []).push(im);
   }
 }
 
@@ -268,4 +269,88 @@ export function autos(esc) {
     instancias(esc, sub, g.detalle, detalle);
   }
   esc.autos = lista;
+}
+
+// ---------------------------------------------------------------- baldosas podotáctiles de alerta (Ord. 3939/2017)
+// Losetas graníticas amarillas con botones, al pie de cada senda peatonal.
+export function podotactiles(esc) {
+  const m2 = esc.m2, mapa = esc.mapa;
+  const n = 256;
+  const c = document.createElement('canvas'); c.width = c.height = n;
+  const x = c.getContext('2d');
+  const r = rng(77);
+  x.fillStyle = '#d9a91f'; x.fillRect(0, 0, n, n);
+  for (let i = 0; i < 2500; i++) { x.globalAlpha = 0.25; x.fillStyle = ['#f0c84a', '#a8801a', '#e9d39a', '#6b5520'][(r() * 4) | 0]; x.fillRect(r() * n, r() * n, 1.5, 1.5); }
+  x.globalAlpha = 1;
+  // botones troncocónicos (6 x 6 por loseta)
+  for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) {
+    const cx = (i + 0.5) * n / 6, cy = (j + 0.5) * n / 6;
+    const g = x.createRadialGradient(cx - 3, cy - 3, 1, cx, cy, 13);
+    g.addColorStop(0, '#f6d860'); g.addColorStop(0.7, '#d9a91f'); g.addColorStop(1, '#8a6a14');
+    x.fillStyle = g; x.beginPath(); x.arc(cx, cy, 12, 0, 7); x.fill();
+  }
+  x.strokeStyle = 'rgba(60,45,20,0.8)'; x.lineWidth = 3; x.strokeRect(0, 0, n, n);
+  // suciedad
+  for (let i = 0; i < 60; i++) { x.globalAlpha = 0.08; x.fillStyle = '#3a3226'; x.beginPath(); x.arc(r() * n, r() * n, 6 + r() * 20, 0, 7); x.fill(); }
+  x.globalAlpha = 1;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+  // normal a partir del brillo de los botones
+  const alt = document.createElement('canvas'); alt.width = alt.height = n;
+  const a = alt.getContext('2d');
+  a.fillStyle = '#000'; a.fillRect(0, 0, n, n);
+  for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) {
+    const cx = (i + 0.5) * n / 6, cy = (j + 0.5) * n / 6;
+    const g = a.createRadialGradient(cx, cy, 5, cx, cy, 13);
+    g.addColorStop(0, '#fff'); g.addColorStop(1, '#000');
+    a.fillStyle = g; a.beginPath(); a.arc(cx, cy, 13, 0, 7); a.fill();
+  }
+  const d = a.getImageData(0, 0, n, n).data, nm = new Uint8Array(n * n * 4);
+  const h = (i, j) => d[((((j % n) + n) % n) * n + (((i % n) + n) % n)) * 4] / 255;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const dx = (h(i + 1, j) - h(i - 1, j)) * 4, dy = (h(i, j + 1) - h(i, j - 1)) * 4, l = Math.hypot(dx, dy, 1), k = (j * n + i) * 4;
+    nm[k] = (-dx / l * 0.5 + 0.5) * 255; nm[k + 1] = (dy / l * 0.5 + 0.5) * 255; nm[k + 2] = (1 / l * 0.5 + 0.5) * 255; nm[k + 3] = 255;
+  }
+  const tn = new THREE.DataTexture(nm, n, n, THREE.RGBAFormat);
+  tn.wrapS = tn.wrapT = THREE.RepeatWrapping; tn.generateMipmaps = true; tn.minFilter = THREE.LinearMipmapLinearFilter; tn.magFilter = THREE.LinearFilter; tn.needsUpdate = true;
+  esc.M.podo = new THREE.MeshStandardMaterial({ map: t, normalMap: tn, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -2 });
+
+  const inter = new Set(mapa.inters.map((it) => `${it.x},${it.y}`));
+  const usados = [];
+  for (const s of mapa.streets) {
+    if (s.t === 'ped') continue;
+    const p = s.p, avenida = s.w >= 13;
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const ax = p[i], ay = p[i + 1], bx = p[i + 2], by = p[i + 3];
+      const L = Math.hypot(bx - ax, by - ay);
+      if (L < 14) continue;
+      const ux = (bx - ax) / L, uy = (by - ay) / L;
+      for (const [qx, qy, sg] of [[ax, ay, 1], [bx, by, -1]]) {
+        if (!inter.has(`${qx},${qy}`)) continue;
+        const dd = 9 + (avenida ? 1.5 : 0);
+        const cx = qx + ux * dd * sg, cy = qy + uy * dd * sg;
+        for (const lado of [-1, 1]) {
+          const nx = -uy * lado, ny = ux * lado;
+          // primer punto de vereda saliendo de la calle
+          let hallado = null;
+          for (let o = s.w / 2; o < s.w / 2 + 3.5; o += 0.2) {
+            const px = cx + nx * o, py = cy + ny * o;
+            if (m2.tipo(px, py) === T.VEREDA && m2.tipo(px + nx * 0.8, py + ny * 0.8) === T.VEREDA) { hallado = [px + nx * 0.45, py + ny * 0.45]; break; }
+          }
+          if (!hallado) continue;
+          const [px, py] = hallado;
+          let ok = true;
+          for (const k of [-1, 1]) if (m2.tipo(px + ux * k * 1.1, py + uy * k * 1.1) !== T.VEREDA) ok = false;
+          if (!ok || usados.some(([x2, y2]) => Math.hypot(x2 - px, y2 - py) < 2)) continue;
+          usados.push([px, py]);
+          const g = new THREE.PlaneGeometry(2.4, 0.8);
+          const uv = g.attributes.uv;
+          for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * 6, uv.getY(k) * 2);
+          g.rotateX(-PI / 2);
+          g.rotateY(Math.atan2(uy, ux));
+          g.translate(px, 0.206, -py);
+          esc.agregar('podo', g, px, py);
+        }
+      }
+    }
+  }
 }

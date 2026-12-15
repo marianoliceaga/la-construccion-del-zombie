@@ -133,6 +133,7 @@ float fRough = 0.9; float fMetal = 0.0; vec3 fEmis = vec3(0.0); float fAlt = 0.0
       float junta = max(1.0 - smoothstep(0.05, 0.12, bv), 1.0 - smoothstep(0.02, 0.05, min(bu, 1.0 - bu)));
       float fade = clamp(1.0 - dv * 13.0 * 2.5, 0.0, 1.0);
       vec3 lad = pared * (0.8 + 0.35 * h13(vec3(floor(u * 4.0 + 0.5 * mod(fila, 2.0)), fila, seed)));
+      lad = mix(lad, vec3(dot(lad, vec3(0.33))), 0.25);
       lad = mix(lad, vec3(0.42, 0.4, 0.37), junta * 0.85);
       lad *= 0.85 + 0.25 * vn3(vec3(u * 0.7, v * 0.5, seed));
       pared = mix(mix(pared, vec3(0.42, 0.4, 0.37), 0.12), lad, fade);
@@ -246,6 +247,10 @@ float fRough = 0.9; float fMetal = 0.0; vec3 fEmis = vec3(0.0); float fAlt = 0.0
             // ancho de ventana en metros (no más de 1,9 m salvo vidrio)
             float wwM = sid > 0.5 && sid < 1.5 ? ww * colW : min(ww * colW, 1.9);
             float x0 = 0.5 - wwM / colW * 0.5, x1 = 0.5 + wwM / colW * 0.5;
+            // balcón francés (balconera con baranda de hierro) en edificios de revoque
+            bool revoqW = sid < 0.5 || (sid > 2.5 && sid < 3.5);
+            float balc = (revoqW && v > gH + 0.5 && h13(vec3(cid, fl, seed + 12.0)) < 0.4) ? 1.0 : 0.0;
+            if (balc > 0.5) wy0 = 0.04;
             float ven = caja(vec2(cu, fv), vec2(x0, wy0), vec2(x1, wy1), vec2(aw, av));
             float h = h13(vec3(cid, fl, seed));
             float xm = cu * colW, ym = fv * fH; // metros dentro de la celda
@@ -343,6 +348,29 @@ float fRough = 0.9; float fMetal = 0.0; vec3 fEmis = vec3(0.0); float fAlt = 0.0
               fMetal = mix(fMetal, (sid > 0.5 && sid < 1.5 ? 0.75 : 0.0) * vidReal + marco * 0.7, k);
               fEmis = emI * vidReal * k * (sid > 0.5 && sid < 1.5 ? 0.45 : 1.0);
               fAlt -= k * 0.15 * (1.0 - marco);
+            }
+            float rej = 0.0;
+            if (balc > 0.5) {
+              float lb = caja(vec2(xm, ym), vec2(X0 - 0.25, 0.0), vec2(X1 + 0.25, 0.13), vec2(du, dv) * 1.2);
+              float zona = step(X0 - 0.22, xm) * step(xm, X1 + 0.22) * step(0.13, ym) * step(ym, 1.06);
+              float barrote = 1.0 - smoothstep(0.012, 0.022, abs(fract(xm / 0.11) - 0.5) * 0.11);
+              float pasam = 1.0 - smoothstep(0.02, 0.032, abs(ym - 1.03));
+              float inf = 1.0 - smoothstep(0.012, 0.02, abs(ym - 0.22));
+              rej = zona * max(max(barrote * lod, pasam), inf);
+              col = mix(col, pared * 1.1, lb);
+              fAlt += lb * 0.2;
+            } else if (base < 1.0 && fl < 0.5) {
+              // rejas en las ventanas bajas
+              float zona = step(X0, xm) * step(xm, X1) * step(Y0, ym) * step(ym, Y1);
+              float barrote = 1.0 - smoothstep(0.01, 0.018, abs(fract((xm - X0) / 0.12) - 0.5) * 0.12);
+              float trav = 1.0 - smoothstep(0.012, 0.02, abs(fract((ym - Y0) / 0.6) - 0.5) * 0.6);
+              rej = zona * max(barrote, trav) * lod;
+            }
+            if (rej > 0.0) {
+              col = mix(col, vec3(0.05, 0.05, 0.055), rej);
+              fRough = mix(fRough, 0.45, rej); fMetal = mix(fMetal, 0.6, rej);
+              fEmis *= 1.0 - rej;
+              fAlt += rej * 0.1;
             }
           }
         }
