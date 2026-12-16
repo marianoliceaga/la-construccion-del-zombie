@@ -466,3 +466,260 @@ export function lienzoMosaico() {
   x.fillStyle = g; x.fillRect(0, 0, W, H);
   return c;
 }
+
+// Fachada de la Legislatura de Mendoza (Peatonal Sarmiento y Patricias Mendocinas): un módulo de
+// 3,6 m de ancho por 12 m de alto con revestimiento símil piedra, zócalo alto de granito, ventanas
+// altas separadas por machones, imposta entre pisos, frontis sobre las ventanas altas y cornisa.
+// Devuelve color, relieve (bump) y rugosidad.
+export function texLegislatura() {
+  const W = 256, H = 768, BW = 3.6, BH = 12;
+  const kx = W / BW, ky = H / BH;
+  const X = (m) => m * kx, Y = (m) => (BH - m) * ky;
+  const capas = ['c', 'a', 'r'].map(() => lienzo(W, H));
+  const [[cC, xc], [cA, xa], [cR, xr]] = capas;
+  const r = rng(1896);
+  // rect en metros sobre las tres capas: color, altura (0..255) y rugosidad (0..255)
+  const rect = (x0, y0, x1, y1, col, alt, rug) => {
+    const px = X(x0), py = Y(y1), pw = X(x1) - X(x0), ph = Y(y0) - Y(y1);
+    if (col) { xc.fillStyle = col; xc.fillRect(px, py, pw, ph); }
+    if (alt != null) { xa.fillStyle = `rgb(${alt},${alt},${alt})`; xa.fillRect(px, py, pw, ph); }
+    if (rug != null) { xr.fillStyle = `rgb(0,${rug},0)`; xr.fillRect(px, py, pw, ph); }
+  };
+  const PIEDRA = '#d9d0bd', CLARA = '#e6dfcf', SOMBRA = 'rgba(70,60,45,0.35)';
+  // muro símil piedra con sillares
+  rect(0, 0, BW, BH, PIEDRA, 150, 225);
+  ruido(xc, W, H, 2600, ['#cfc5b1', '#e3dbca', '#c9bfaa', '#ddd5c4'], 1, 3, 0.22, r);
+  for (let y = 1.5; y < 11; y += 0.6) {
+    xc.fillStyle = 'rgba(90,80,64,0.28)'; xc.fillRect(0, Y(y) - 1, W, 1.5);
+    xa.fillStyle = 'rgb(110,110,110)'; xa.fillRect(0, Y(y) - 1, W, 1.5);
+    const off = Math.round((y - 1.5) / 0.6) % 2 ? 0.6 : 0;
+    for (let x = off; x < BW; x += 1.2) {
+      xc.fillRect(X(x), Y(y + 0.6), 1.5, 0.6 * ky); xa.fillRect(X(x), Y(y + 0.6), 1.5, 0.6 * ky);
+    }
+  }
+  // machones: fajas verticales en los bordes del módulo, apenas salientes
+  for (const [a, b] of [[0, 0.32], [BW - 0.32, BW]]) {
+    rect(a, 1.5, b, 10.7, CLARA, 185, null);
+    xc.fillStyle = SOMBRA; xc.fillRect(a < 1 ? X(b) : X(a) - 3, Y(10.7), 3, (10.7 - 1.5) * ky);
+  }
+  // zócalo de granito con buñas
+  rect(0, 0, BW, 1.5, '#8e8880', 175, 150);
+  ruido(xc, W, H, 900, ['#77726b', '#a39d94', '#6a655f'], 1, 2, 0.5, r);
+  xc.globalAlpha = 1;
+  for (const y of [0.5, 1.0]) { xc.fillStyle = 'rgba(30,28,25,0.55)'; xc.fillRect(0, Y(y) - 1, W, 2); xa.fillStyle = 'rgb(90,90,90)'; xa.fillRect(0, Y(y) - 1, W, 2); }
+  rect(0, 1.4, BW, 1.58, '#b7b0a5', 215, 170);
+  // ventana con marco de piedra, carpintería blanca y vidrio
+  const ventana = (x0, x1, y0, y1) => {
+    rect(x0 - 0.2, y0 - 0.12, x1 + 0.2, y1 + 0.2, CLARA, 200, 200);
+    rect(x0, y0, x1, y1, '#3b3a36', 40, 120);
+    // vidrio con reflejo del cielo
+    const g = xc.createLinearGradient(0, Y(y1), 0, Y(y0));
+    g.addColorStop(0, '#5d6f80'); g.addColorStop(0.45, '#2c3640'); g.addColorStop(1, '#1d2329');
+    xc.fillStyle = g; xc.fillRect(X(x0 + 0.08), Y(y1 - 0.08), X(x1 - 0.08) - X(x0 + 0.08), Y(y0 + 0.08) - Y(y1 - 0.08));
+    xr.fillStyle = 'rgb(0,30,0)'; xr.fillRect(X(x0 + 0.08), Y(y1 - 0.08), X(x1 - 0.08) - X(x0 + 0.08), Y(y0 + 0.08) - Y(y1 - 0.08));
+    // carpintería: parante central, travesaño y banderola
+    const xm = (x0 + x1) / 2, yt = y0 + (y1 - y0) * 0.76;
+    rect(xm - 0.04, y0, xm + 0.04, y1, '#ece8df', 70, 140);
+    rect(x0, yt - 0.04, x1, yt + 0.04, '#ece8df', 70, 140);
+    for (const xx of [x0 + 0.04, x1 - 0.04]) rect(xx - 0.04, y0, xx + 0.04, y1, '#ece8df', 70, 140);
+    rect(x0, y0, x1, y0 + 0.07, '#ece8df', 70, 140);
+    rect(x0, y1 - 0.07, x1, y1, '#ece8df', 70, 140);
+    // sombra del marco en el vidrio (luz de arriba)
+    xc.fillStyle = 'rgba(0,0,0,0.35)'; xc.fillRect(X(x0), Y(y1 - 0.08), X(x1) - X(x0), 0.25 * ky);
+  };
+  const vx0 = 1.12, vx1 = 2.48;
+  // planta baja: ventana alta con dintel y clave
+  ventana(vx0, vx1, 2.0, 4.9);
+  rect(vx0 - 0.35, 5.1, vx1 + 0.35, 5.42, '#eae3d4', 235, 200);
+  xc.fillStyle = SOMBRA; xc.fillRect(X(vx0 - 0.35), Y(5.1), X(vx1 + 0.35) - X(vx0 - 0.35), 4);
+  rect(1.68, 4.85, 1.92, 5.3, '#eee8da', 240, 200);
+  rect(vx0 - 0.3, 1.85, vx1 + 0.3, 2.0, '#e8e1d2', 220, 200); // alféizar
+  // imposta entre pisos
+  rect(0, 6.0, BW, 6.36, '#e9e2d2', 235, 200);
+  xc.fillStyle = 'rgba(50,42,32,0.45)'; xc.fillRect(0, Y(6.0), W, 5);
+  // planta alta: ventana con balconcito y frontis triangular
+  ventana(vx0, vx1, 6.95, 9.85);
+  rect(vx0 - 0.3, 6.7, vx1 + 0.3, 6.95, '#e8e1d2', 225, 200);
+  for (const x of [vx0 - 0.2, vx1 + 0.05]) rect(x, 6.42, x + 0.15, 6.7, '#e3dccc', 210, 200); // ménsulas
+  xc.fillStyle = '#ebe4d5'; xa.fillStyle = 'rgb(235,235,235)';
+  for (const c of [xc, xa]) {
+    c.beginPath(); c.moveTo(X(vx0 - 0.32), Y(10.05)); c.lineTo(X(1.8), Y(10.55)); c.lineTo(X(vx1 + 0.32), Y(10.05)); c.closePath(); c.fill();
+  }
+  rect(vx0 - 0.32, 9.95, vx1 + 0.32, 10.08, '#ebe4d5', 235, 200);
+  xc.fillStyle = SOMBRA; xc.fillRect(X(vx0 - 0.32), Y(9.95), X(vx1 + 0.32) - X(vx0 - 0.32), 4);
+  // friso, cornisa y parapeto
+  rect(0, 10.7, BW, 11.1, '#ddd5c3', 170, 220);
+  for (let x = 0.15; x < BW; x += 0.45) rect(x, 10.78, x + 0.14, 11.02, '#e7e0d0', 205, 210); // dentículos
+  rect(0, 11.1, BW, 11.5, '#ece5d6', 250, 200);
+  xc.fillStyle = 'rgba(40,34,26,0.55)'; xc.fillRect(0, Y(11.1), W, 7);
+  rect(0, 11.5, BW, BH, '#d6cdb9', 160, 225);
+  // pátina: suciedad bajo cornisa y alféizares, pie del muro
+  const g = xc.createLinearGradient(0, Y(11.1), 0, Y(9.6));
+  g.addColorStop(0, 'rgba(60,52,40,0.25)'); g.addColorStop(1, 'rgba(60,52,40,0)');
+  xc.fillStyle = g; xc.fillRect(0, Y(11.1), W, 1.5 * ky);
+  for (let i = 0; i < 14; i++) {
+    const x = r() * BW, y0 = 2 + r() * 8, L = 0.6 + r() * 1.6;
+    const gg = xc.createLinearGradient(0, Y(y0), 0, Y(y0 - L));
+    gg.addColorStop(0, 'rgba(80,70,55,0.12)'); gg.addColorStop(1, 'rgba(80,70,55,0)');
+    xc.fillStyle = gg; xc.fillRect(X(x), Y(y0), 2 + r() * 4, L * ky);
+  }
+  // bow window: tres paños vidriados con carpintería blanca (se mapea sobre medio hexágono)
+  const [cB, xb] = lienzo(384, 256);
+  xb.fillStyle = '#ece8df'; xb.fillRect(0, 0, 384, 256);
+  for (let k = 0; k < 3; k++) {
+    const x0 = k * 128 + 12, w = 104;
+    const gb = xb.createLinearGradient(0, 14, 0, 242);
+    gb.addColorStop(0, '#6a7c8c'); gb.addColorStop(0.5, '#2c3640'); gb.addColorStop(1, '#1d2329');
+    xb.fillStyle = gb; xb.fillRect(x0, 14, w, 228);
+    xb.fillStyle = '#ece8df';
+    xb.fillRect(x0 + w / 2 - 3, 14, 6, 228);
+    xb.fillRect(x0, 68, w, 6);
+  }
+  const bow = tex(cB, { repeat: false, aniso: 4 });
+  const color = tex(cC, { aniso: 8 });
+  const alto = tex(cA, { srgb: false, aniso: 4 });
+  const rug = tex(cR, { srgb: false, aniso: 4 });
+  for (const t of [color, alto, rug]) t.wrapT = THREE.ClampToEdgeWrapping;
+  return { color, alto, rug, bow };
+}
+
+// Pintor de módulos de fachada clásica: dibuja en metros sobre tres lienzos a la vez
+// (color, relieve para bumpMap y rugosidad en el canal verde).
+function pintorFachada(W, H, BW, BH, semilla) {
+  const kx = W / BW, ky = H / BH;
+  const X = (m) => m * kx, Y = (m) => (BH - m) * ky;
+  const [cC, xc] = lienzo(W, H), [cA, xa] = lienzo(W, H), [cR, xr] = lienzo(W, H);
+  const r = rng(semilla);
+  const rect = (x0, y0, x1, y1, col, alt, rug) => {
+    const px = X(x0), py = Y(y1), pw = X(x1) - X(x0), ph = Y(y0) - Y(y1);
+    if (col) { xc.fillStyle = col; xc.fillRect(px, py, pw, ph); }
+    if (alt != null) { xa.fillStyle = `rgb(${alt},${alt},${alt})`; xa.fillRect(px, py, pw, ph); }
+    if (rug != null) { xr.fillStyle = `rgb(0,${rug},0)`; xr.fillRect(px, py, pw, ph); }
+  };
+  // sombra difusa bajo una moldura (y = borde inferior de la moldura, h = largo de la sombra en m)
+  const sombra = (x0, x1, y, h, a = 0.4) => {
+    const g = xc.createLinearGradient(0, Y(y), 0, Y(y - h));
+    g.addColorStop(0, `rgba(45,40,34,${a})`); g.addColorStop(1, 'rgba(45,40,34,0)');
+    xc.fillStyle = g; xc.fillRect(X(x0), Y(y), X(x1) - X(x0), h * ky);
+  };
+  // ventana de vidrio repartido con carpintería, marco de piedra opcional
+  const ventana = (x0, x1, y0, y1, { cols = 2, filas = 3, travesano = 0.78, marco = '#ffffff', piedra = null, madera = false } = {}) => {
+    if (piedra) rect(x0 - 0.18, y0 - 0.1, x1 + 0.18, y1 + 0.16, piedra, 205, 200);
+    rect(x0, y0, x1, y1, '#3a3935', 40, 120);
+    const g = xc.createLinearGradient(0, Y(y1), 0, Y(y0));
+    g.addColorStop(0, '#7d8e9c'); g.addColorStop(0.4, '#33404b'); g.addColorStop(1, '#1b2127');
+    xc.fillStyle = g; xc.fillRect(X(x0), Y(y1), X(x1) - X(x0), Y(y0) - Y(y1));
+    xr.fillStyle = 'rgb(0,28,0)'; xr.fillRect(X(x0), Y(y1), X(x1) - X(x0), Y(y0) - Y(y1));
+    // reflejos suaves
+    xc.globalAlpha = 0.12; xc.fillStyle = '#dfe8ef';
+    xc.beginPath(); xc.moveTo(X(x0), Y(y0 + (y1 - y0) * 0.3)); xc.lineTo(X(x0 + (x1 - x0) * 0.5), Y(y1)); xc.lineTo(X(x0 + (x1 - x0) * 0.75), Y(y1)); xc.lineTo(X(x0), Y(y0 + (y1 - y0) * 0.05)); xc.fill();
+    xc.globalAlpha = 1;
+    const c = madera ? '#4a3626' : marco, t = 0.045;
+    const yt = y0 + (y1 - y0) * travesano;
+    rect(x0, y0, x0 + 0.07, y1, c, 75, 150); rect(x1 - 0.07, y0, x1, y1, c, 75, 150);
+    rect(x0, y0, x1, y0 + 0.08, c, 75, 150); rect(x0, y1 - 0.07, x1, y1, c, 75, 150);
+    rect(x0, yt - t, x1, yt + t, c, 75, 150);
+    for (let i = 1; i < cols; i++) { const xx = x0 + ((x1 - x0) * i) / cols; rect(xx - t, y0, xx + t, y1, c, 75, 150); }
+    for (let j = 1; j < filas; j++) { const yy = y0 + ((yt - y0) * j) / filas; rect(x0, yy - t * 0.7, x1, yy + t * 0.7, c, 75, 150); }
+    sombra(x0, x1, y1 - 0.07, 0.22, 0.45);
+  };
+  // tablero rehundido (paños bajo las ventanas)
+  const tablero = (x0, x1, y0, y1, base) => {
+    rect(x0, y0, x1, y1, base, 120, null);
+    xc.strokeStyle = 'rgba(60,55,48,0.35)'; xc.lineWidth = 1.5;
+    xc.strokeRect(X(x0) + 1, Y(y1) + 1, X(x1) - X(x0) - 2, Y(y0) - Y(y1) - 2);
+    xc.strokeStyle = 'rgba(255,255,255,0.35)';
+    xc.strokeRect(X(x0) + 3, Y(y1) + 3, X(x1) - X(x0) - 6, Y(y0) - Y(y1) - 6);
+  };
+  const fin = (aniso = 8) => {
+    const color = tex(cC, { aniso });
+    const alto = tex(cA, { srgb: false, aniso: 4 });
+    const rug = tex(cR, { srgb: false, aniso: 4 });
+    for (const t of [color, alto, rug]) t.wrapT = THREE.ClampToEdgeWrapping;
+    return { color, alto, rug };
+  };
+  return { W, H, X, Y, kx, ky, xc, xa, xr, r, rect, sombra, ventana, tablero, fin };
+}
+
+// Plaza Hotel (hoy Park Hyatt) sobre calle Chile: fachada blanca académica francesa de 1922.
+// Módulo de 3,8 m x 12 m: pilastras con tablero, ventanas altas de vidrio repartido con
+// guardapolvos sobre ménsulas, imposta, arquitrabe y friso; arriba va la balaustrada (geometría).
+export function texPlazaHotel() {
+  const P = pintorFachada(256, 768, 3.8, 12, 1922);
+  const { rect, sombra, ventana, tablero, xc } = P;
+  const BLANCO = '#ebe9e4', CLARO = '#f5f4f0';
+  rect(0, 0, 3.8, 12, BLANCO, 150, 215);
+  ruido(xc, P.W, P.H, 1800, ['#e2e0da', '#f2f1ed', '#dcdad4'], 1, 3, 0.18, P.r);
+  // pilastras en los bordes del módulo
+  for (const [a, b] of [[0, 0.4], [3.4, 3.8]]) {
+    rect(a, 0.6, b, 9.9, CLARO, 185, null);
+    tablero(a + 0.08, b - 0.08, 1.4, 9.2, '#efede9');
+    sombra(a, b, 0.6, 0.0);
+  }
+  rect(0, 0, 3.8, 0.6, '#d6d4ce', 175, 170);
+  // planta baja
+  tablero(1.2, 2.6, 0.75, 1.4, '#e6e4df');
+  rect(1.0, 1.45, 2.8, 1.6, CLARO, 220, 200);
+  ventana(1.18, 2.62, 1.6, 4.7, { cols: 2, filas: 3, piedra: CLARO });
+  rect(0.95, 4.9, 2.85, 5.12, CLARO, 235, 200); sombra(0.95, 2.85, 4.9, 0.18);
+  for (const x of [0.98, 2.67]) rect(x, 4.6, x + 0.15, 4.9, '#f1efea', 220, 200);
+  // imposta
+  rect(0, 5.5, 3.8, 5.85, CLARO, 235, 200); sombra(0, 3.8, 5.5, 0.25);
+  // planta alta
+  tablero(1.25, 2.55, 5.95, 6.3, '#e6e4df');
+  rect(1.05, 6.32, 2.75, 6.45, CLARO, 220, 200);
+  ventana(1.22, 2.58, 6.45, 9.15, { cols: 2, filas: 2, piedra: CLARO });
+  rect(1.0, 9.3, 2.8, 9.52, CLARO, 235, 200); sombra(1.0, 2.8, 9.3, 0.16);
+  // arquitrabe, friso y cornisa
+  rect(0, 9.9, 3.8, 10.3, '#f1f0ec', 200, 205); sombra(0, 3.8, 9.9, 0.15, 0.25);
+  rect(0, 10.3, 3.8, 10.95, BLANCO, 170, 215);
+  rect(0, 10.95, 3.8, 11.4, CLARO, 250, 200); sombra(0, 3.8, 10.95, 0.35, 0.5);
+  rect(0, 11.4, 3.8, 12, '#e4e2dc', 160, 215);
+  return P.fin();
+}
+
+// Teatro Independencia: piedra rosada con almohadillado horizontal, zócalo de granito gris verdoso,
+// vidrieras abajo y ventanales altos con ménsulas. Módulo de 3,6 m x 15 m.
+export function texTeatroIndependencia() {
+  const P = pintorFachada(256, 1024, 3.6, 15, 1925);
+  const { rect, sombra, ventana, xc, xa } = P;
+  const PIEDRA = '#d0b8a6';
+  rect(0, 0, 3.6, 15, PIEDRA, 150, 220);
+  ruido(xc, P.W, P.H, 2400, ['#c6ad9b', '#d9c3b2', '#bfa593', '#d4bcaa'], 1, 3, 0.25, P.r);
+  // almohadillado: buñas horizontales cada 0,6 m
+  for (let y = 1.5; y < 13; y += 0.6) {
+    xc.fillStyle = 'rgba(70,55,45,0.45)'; xc.fillRect(0, P.Y(y) - 1.5, P.W, 2.5);
+    xc.fillStyle = 'rgba(255,245,235,0.25)'; xc.fillRect(0, P.Y(y) + 1, P.W, 1);
+    xa.fillStyle = 'rgb(95,95,95)'; xa.fillRect(0, P.Y(y) - 1.5, P.W, 2.5);
+  }
+  // zócalo de granito
+  rect(0, 0, 3.6, 0.9, '#7f8985', 175, 130);
+  ruido(xc, P.W, P.H, 500, ['#6c7672', '#909a96'], 1, 2, 0.5, P.r);
+  rect(0, 0.9, 3.6, 1.05, '#d8c8ba', 215, 200);
+  // vidriera de planta baja con marco de madera oscura
+  ventana(1.05, 2.55, 1.15, 3.7, { cols: 1, filas: 1, travesano: 0.85, madera: true });
+  rect(0.9, 3.75, 2.7, 3.95, '#d6c6b7', 225, 200); sombra(0.9, 2.7, 3.75, 0.15);
+  // ventanal alto con alféizar sobre ménsulas y guardapolvo
+  rect(0.95, 8.25, 2.65, 8.45, '#d9c9bb', 225, 200);
+  for (const x of [1.0, 2.45]) rect(x, 7.8, x + 0.15, 8.25, '#d4c4b5', 215, 200);
+  ventana(1.12, 2.48, 8.45, 11.0, { cols: 2, filas: 2, piedra: '#d6c6b8' });
+  rect(0.95, 11.25, 2.65, 11.5, '#dacbbd', 235, 200); sombra(0.95, 2.65, 11.25, 0.18);
+  // cornisa y parapeto
+  rect(0, 13.0, 3.6, 13.6, '#d2c1b2', 190, 210);
+  rect(0, 13.6, 3.6, 14.1, '#dccdbf', 250, 200); sombra(0, 3.6, 13.6, 0.35, 0.5);
+  rect(0, 14.1, 3.6, 15, '#c6b4a4', 160, 220);
+  return P.fin();
+}
+
+// Inscripción tallada en un friso (texto oscuro con sombra de bajorrelieve)
+export function texInscripcion(texto, fondo, ancho = 1024, alto = 96) {
+  const [c, x] = lienzo(ancho, alto);
+  x.fillStyle = fondo; x.fillRect(0, 0, ancho, alto);
+  x.font = `600 ${Math.round(alto * 0.62)}px Georgia, 'Times New Roman', serif`;
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  const sp = Math.round(alto * 0.14);
+  x.letterSpacing = `${sp}px`;
+  x.fillStyle = 'rgba(255,255,255,0.45)'; x.fillText(texto, ancho / 2 + 2, alto / 2 + 3);
+  x.fillStyle = 'rgba(60,50,40,0.7)'; x.fillText(texto, ancho / 2, alto / 2);
+  return tex(c, { repeat: false, aniso: 8 });
+}

@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "mapa": "python3 tools/build_map.py data-raw/osm.xml public/mapa.json && node tools/largadas.mjs"
+    "mapa": "python3 tools/build_map.py data-raw/osm.xml public/mapa.json && python3 tools/tranvia.py data-raw/osm.xml public/mapa.json && node tools/largadas.mjs"
   },
   "dependencies": {
     "@fontsource/anton": "^5.3.1",

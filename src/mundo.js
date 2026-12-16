@@ -6,6 +6,8 @@ import * as PBR from './texpbr.js';
 import { FACHADA_COMUN, fachadaFrag } from './fachada.js';
 import * as DET from './detalles.js';
 import { T } from './colision.js';
+import * as EMB from './emblematicos.js';
+import { Metrotranvia } from './metrotranvia.js';
 
 const CH = 160; // tamaño de chunk (m)
 const PI = Math.PI;
@@ -103,6 +105,50 @@ function separarGrupos(geo) {
 }
 
 // Plano XY (mapa) -> mundo XZ: (x, y, z) -> (x, z, -y)
+// Junta todas las mallas de un grupo en una por material (las mallas instanciadas quedan aparte).
+// Un monumento armado con decenas de piezas pasa a costar un puñado de llamadas de dibujo.
+function fusionarPorMaterial(raiz) {
+  raiz.updateMatrixWorld(true);
+  const inv = raiz.matrixWorld.clone().invert();
+  const porMat = new Map();
+  const salida = new THREE.Group();
+  const m4 = new THREE.Matrix4();
+  raiz.traverse((o) => {
+    if (!o.isMesh) return;
+    m4.multiplyMatrices(inv, o.matrixWorld);
+    if (o.isInstancedMesh) {
+      const c = o.clone();
+      m4.decompose(c.position, c.quaternion, c.scale);
+      salida.add(c);
+      return;
+    }
+    let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    g.applyMatrix4(m4);
+    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const grupos = Array.isArray(o.material) && g.groups.length ? g.groups : [{ start: 0, count: g.attributes.position.count, materialIndex: 0 }];
+    for (const gr of grupos) {
+      const mat = mats[gr.materialIndex];
+      const parte = new THREE.BufferGeometry();
+      for (const k of ['position', 'normal']) {
+        const a = g.attributes[k];
+        parte.setAttribute(k, new THREE.Float32BufferAttribute(a.array.slice(gr.start * 3, (gr.start + gr.count) * 3), 3));
+      }
+      if (!porMat.has(mat)) porMat.set(mat, { geos: [], sombra: false });
+      const e = porMat.get(mat);
+      e.geos.push(parte);
+      e.sombra ||= o.castShadow;
+    }
+  });
+  for (const [mat, { geos, sombra }] of porMat) {
+    const m = new THREE.Mesh(mergeGeometries(geos), mat);
+    m.castShadow = sombra; m.receiveShadow = true;
+    salida.add(m);
+  }
+  salida.position.copy(raiz.position); salida.quaternion.copy(raiz.quaternion); salida.scale.copy(raiz.scale);
+  return salida;
+}
+
 function aMundo(geo, y0 = 0) {
   geo.rotateX(-PI / 2);
   if (y0) geo.translate(0, y0, 0);
@@ -141,6 +187,7 @@ export class Escenario {
     DET.cafes(this);
     DET.cables(this);
     this.escudo();
+    if (this.mapa.tranvia) this.tranvia = new Metrotranvia(this, this.mapa.tranvia);
     this.cordillera();
     this.armarChunks();
   }
@@ -535,7 +582,10 @@ export class Escenario {
       const pts = [];
       for (let i = 0; i < l.p.length; i += 2) pts.push([l.p[i], l.p[i + 1]]);
       const seed = Math.floor(r() * 997) + 1;
-      if (l.f === 0) {
+      // manzana del Park Hyatt: el frente sobre Chile lo arma el hotel; el lote del fondo es patio
+      const clase = EMB.claseLoteManzanaHyatt(pts);
+      if (clase === 'hotel') continue;
+      if (l.f === 0 || clase === 'fondo') {
         lote(pts, 3.2, -2, PALETA.interior[(r() * 2) | 0], seed, null);
         continue;
       }
@@ -557,13 +607,17 @@ export class Escenario {
     }
 
     // Edificios emblemáticos frente a la plaza
+    EMB.plazaHotel(this);
     for (const lm of this.mapa.landmarks) {
       const pts = [];
       for (let i = 0; i < lm.p.length; i += 2) pts.push([lm.p[i], lm.p[i + 1]]);
       if (pts.length > 2 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1]) pts.pop();
-      const h = lm.k === 'teatro' ? 15 : 13;
-      lote(pts, h, 6, lm.k === 'teatro' ? '#efe4cc' : '#d9d2c2', lm.k === 'teatro' ? 11 : 13, null);
-      this.columnas(pts, h);
+      if (lm.k === 'legislatura') {
+        lote(pts, 12, 6, '#d9d0bd', 13, null);
+        this.legislatura(pts);
+        continue;
+      }
+      if (lm.k === 'teatro') EMB.teatroIndependencia(this, pts);
     }
 
     for (const [c, b] of porChunk) {
@@ -580,60 +634,169 @@ export class Escenario {
     }
   }
 
-  // Pórtico de columnas en la fachada que mira a la plaza
-  columnas(pts, h) {
-    // lado más cercano al escudo
-    let mejor = null, dmin = Infinity;
+  // Legislatura de Mendoza (esquina de Peatonal Sarmiento y Patricias Mendocinas), como se la ve hoy:
+  // fachada continua símil piedra de la reforma de los años 40, con ingreso por la peatonal bajo un
+  // frontis liso con el escudo provincial sostenido por cuatro columnas de fuste liso y capitel jónico,
+  // ventanas separadas por machones, cornisa, zócalo alto y bow windows en los extremos.
+  legislatura(pts0) {
+    const H = 12;
+    let pts = pts0, a2 = 0;
+    for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; a2 += p[0] * q[1] - q[0] * p[1]; }
+    if (a2 < 0) pts = pts.slice().reverse();
+    const tx = TX.texLegislatura();
+    const mFach = new THREE.MeshStandardMaterial({ map: tx.color, bumpMap: tx.alto, bumpScale: 1.4, roughnessMap: tx.rug, roughness: 1 });
+    const mPiedra = new THREE.MeshStandardMaterial({ color: 0xe4dccb, roughness: 0.82 });
+    const mGranito = new THREE.MeshStandardMaterial({ color: 0x8e8880, roughness: 0.55 });
+    const mVidrio = new THREE.MeshStandardMaterial({ map: tx.bow, roughness: 0.15, metalness: 0.2 });
+    const mMadera = new THREE.MeshStandardMaterial({ color: 0x4a3222, roughness: 0.55 });
+    const calle = (t) => t === T.VEREDA || t === T.ASFALTO || t === T.ACEQUIA;
+    // revestimiento de los muros (apenas por fuera del volumen del lote)
+    const pos = [], uv = [], nor = [];
+    let frente = null, dmin = Infinity;
+    const aLaCalle = [];
+    let cx = 0, cy = 0;
+    for (const p of pts) { cx += p[0]; cy += p[1]; }
+    cx /= pts.length; cy /= pts.length;
     for (let i = 0; i < pts.length; i++) {
       const p = pts[i], q = pts[(i + 1) % pts.length];
       const L = Math.hypot(q[0] - p[0], q[1] - p[1]);
-      if (L < 8) continue;
+      if (L < 0.5) continue;
+      const ux = (q[0] - p[0]) / L, uy = (q[1] - p[1]) / L;
+      const nx = uy, ny = -ux;
       const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
-      const d = Math.hypot(mx - 80, my + 30);
-      if (d < dmin) { dmin = d; mejor = [p, q, L]; }
+      const aCalle = calle(this.m2.tipo(mx + nx * 3, my + ny * 3));
+      // el frente va sobre la Peatonal Sarmiento
+      const d = Math.hypot(mx - 236, my + 50);
+      if (aCalle && L > 16 && d < dmin) { dmin = d; frente = { p, q, L, ux, uy, nx, ny, mx, my }; }
+      if (aCalle) aLaCalle.push({ L, ux, uy, nx, ny, mx, my });
+      const nb = Math.max(1, Math.round(L / 3.6));
+      const e = 0.03;
+      const A = [p[0] + nx * e, -(p[1] + ny * e)], B = [q[0] + nx * e, -(q[1] + ny * e)];
+      // las medianeras van lisas (se toma una franja de machón del módulo)
+      const u0 = aCalle ? 0 : 0.04, u1 = aCalle ? nb : 0.04;
+      const vs = [[A, 0, u0], [B, 0, u1], [B, H, u1], [A, 0, u0], [B, H, u1], [A, H, u0]];
+      for (const [P, y, u] of vs) { pos.push(P[0], y, P[1]); uv.push(u, y / H); nor.push(nx, 0, -ny); }
     }
-    if (!mejor) return;
-    const [p, q, L] = mejor;
-    const ux = (q[0] - p[0]) / L, uy = (q[1] - p[1]) / L;
-    let nx = uy, ny = -ux;
-    // la normal debe apuntar hacia la plaza
-    const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
-    if ((80 - mx) * nx + (-30 - my) * ny < 0) { nx = -nx; ny = -ny; }
-    const mat = new THREE.MeshStandardMaterial({ color: 0xf4ecd8, roughness: 0.7 });
-    const geos = [];
-    const n = 6, ancho = Math.min(L * 0.7, 20);
-    for (let k = 0; k < n; k++) {
-      const t = L / 2 - ancho / 2 + (k * ancho) / (n - 1);
-      const cx = p[0] + ux * t + nx * 2.2, cy = p[1] + uy * t + ny * 2.2;
-      const g = new THREE.CylinderGeometry(0.42, 0.5, h * 0.62, 14);
-      g.translate(cx, 0.2 + h * 0.31, -cy);
-      geos.push(g);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    const muros = new THREE.Mesh(g, mFach);
+    muros.receiveShadow = true;
+    const grupo = this.chunk(cx, cy).grupo;
+    grupo.add(muros);
+    const piedra = [], granito = [], vidrio = [], madera = [];
+    // marco local de un muro: X a lo largo, Y arriba, Z hacia la calle; origen al pie del muro
+    const marco = ({ ux, uy, nx, ny, mx, my }) => new THREE.Matrix4().makeBasis(
+      new THREE.Vector3(ux, 0, -uy), new THREE.Vector3(0, 1, 0), new THREE.Vector3(nx, 0, -ny),
+    ).setPosition(mx, 0, -my);
+    const caja = (arr, w, h, d, x, y, z) => { const b = new THREE.BoxGeometry(w, h, d); b.translate(x, y + h / 2, z); arr.push(b); return b; };
+    // cornisa y zócalo con volumen en todos los muros a la calle
+    for (const m of aLaCalle) {
+      const Mm = marco(m);
+      caja(piedra, m.L + 0.5, 0.4, 0.45, 0, 11.1, 0.2).applyMatrix4(Mm);
+      caja(granito, m.L + 0.24, 1.5, 0.12, 0, 0, 0.06).applyMatrix4(Mm);
     }
-    // frontón y entablamento
-    const ent = new THREE.BoxGeometry(ancho + 2, 1.4, 4.8);
-    ent.rotateY(Math.atan2(uy, ux));
-    const ex = p[0] + ux * (L / 2) + nx * 1.6, ey = p[1] + uy * (L / 2) + ny * 1.6;
-    ent.translate(ex, 0.2 + h * 0.62 + 0.7, -ey);
-    geos.push(ent);
-    const fr = new THREE.BufferGeometry();
-    const ha = (ancho + 2) / 2, top = 0.2 + h * 0.62 + 1.4, alto = 3.2;
-    const P1 = [ex - ux * ha + nx * 2.4, top, -(ey - uy * ha + ny * 2.4)];
-    const P2 = [ex + ux * ha + nx * 2.4, top, -(ey + uy * ha + ny * 2.4)];
-    const P3 = [ex + nx * 2.4, top + alto, -(ey + ny * 2.4)];
-    fr.setAttribute('position', new THREE.Float32BufferAttribute([...P1, ...P2, ...P3, ...P1, ...P3, ...P2], 3));
-    fr.computeVertexNormals();
-    geos.push(fr);
-    const escal = new THREE.BoxGeometry(ancho + 3, 0.6, 3);
-    escal.rotateY(Math.atan2(uy, ux));
-    escal.translate(ex + nx * 3.2, 0.3, -(ey + ny * 3.2));
-    geos.push(escal);
-    const g = mergeGeometries(geos.map((x) => (x.index ? x.toNonIndexed() : x)).map((x) => { x.deleteAttribute('uv'); return x; }));
-    const m = new THREE.Mesh(g, mat);
-    m.castShadow = true; m.receiveShadow = true;
-    this.chunk(ex, ey).grupo.add(m);
-    // colisión de las columnas y escalinata
-    const ang = Math.atan2(uy, ux);
-    this.m2.agregarBajo(ex + nx * 3.2, ey + ny * 3.2, ang, (ancho + 3) / 2, 1.5, 0.6);
+    if (!frente) return;
+    const { L, ux, uy, nx, ny, mx, my } = frente;
+    const M = marco(frente);
+    const Minv = M.clone().invert();
+    // lo de los muros ya está en coordenadas del mundo: llevarlo al marco del frente
+    for (const b of [...piedra, ...granito]) b.applyMatrix4(Minv);
+    // ---- pórtico
+    const sep = 3.4, nC = 4, ancho = sep * (nC - 1), ZC = 2.4, Y0 = 0.9;
+    // escalinata y basamento
+    for (let k = 0; k < 3; k++) { const dk = ZC + 1.6 + (2 - k) * 0.45; caja(granito, ancho + 3.4, 0.3, dk, 0, k * 0.3, dk / 2); }
+    for (let k = 0; k < nC; k++) {
+      const x = -ancho / 2 + k * sep;
+      caja(piedra, 1.05, 0.25, 1.05, x, Y0, ZC);
+      const toro = new THREE.TorusGeometry(0.44, 0.1, 8, 20); toro.rotateX(PI / 2); toro.translate(x, Y0 + 0.33, ZC); piedra.push(toro);
+      const fuste = new THREE.CylinderGeometry(0.36, 0.44, 8.0, 20); fuste.translate(x, Y0 + 0.35 + 4.0, ZC); piedra.push(fuste);
+      const equino = new THREE.CylinderGeometry(0.47, 0.38, 0.22, 20); equino.translate(x, Y0 + 8.46, ZC); piedra.push(equino);
+      // volutas jónicas a los costados del capitel
+      for (const lado of [-1, 1]) {
+        const vol = new THREE.CylinderGeometry(0.2, 0.2, 0.95, 14); vol.rotateX(PI / 2); vol.translate(x + lado * 0.45, Y0 + 8.45, ZC); piedra.push(vol);
+      }
+      caja(piedra, 1.1, 0.16, 1.1, x, Y0 + 8.62, ZC);
+      // colisión de cada columna
+      const wx = mx + ux * x + nx * ZC, wy = my + uy * x + ny * ZC;
+      this.m2.agregarBajo(wx, wy, Math.atan2(uy, ux), 0.5, 0.5, 10);
+    }
+    // arquitrabe, friso y cornisa del pórtico
+    const yE = Y0 + 8.78;
+    caja(piedra, ancho + 1.6, 0.8, ZC + 0.6, 0, yE, (ZC + 0.6) / 2);
+    caja(piedra, ancho + 1.6, 0.55, ZC + 0.5, 0, yE + 0.8, (ZC + 0.5) / 2);
+    caja(piedra, ancho + 2.2, 0.38, ZC + 0.95, 0, yE + 1.35, (ZC + 0.95) / 2);
+    // frontis triangular liso
+    const yF = yE + 1.73, bF = (ancho + 2.2) / 2, hF = 2.5;
+    {
+      const t = new THREE.Shape();
+      t.moveTo(-bF, 0); t.lineTo(bF, 0); t.lineTo(0, hF); t.closePath();
+      const tri = new THREE.ExtrudeGeometry(t, { depth: ZC + 0.6, bevelEnabled: false });
+      tri.translate(0, yF, 0); piedra.push(tri);
+      // cornisas inclinadas
+      const ang = Math.atan2(hF, bF), lr = Math.hypot(bF, hF) + 0.4;
+      for (const lado of [-1, 1]) {
+        const b = new THREE.BoxGeometry(lr, 0.32, ZC + 0.95);
+        b.translate(0, 0.16, 0); b.rotateZ(-lado * ang);
+        b.translate(lado * bF / 2, yF + hF / 2 - 0.02, (ZC + 0.95) / 2);
+        piedra.push(b);
+      }
+    }
+    // puerta principal de madera con su marco
+    caja(piedra, 3.2, 5.3, 0.25, 0, Y0, 0.12);
+    caja(madera, 2.5, 4.8, 0.32, 0, Y0, 0.12);
+    // bow windows en los extremos del frente, en la planta alta
+    for (const lado of [-1, 1]) {
+      const x = lado * (L / 2 - 2.1);
+      // medio hexágono: tres paños de vidrio hacia la calle
+      const bow = new THREE.CylinderGeometry(1.4, 1.4, 3.3, 3, 1, true, -PI / 2, PI);
+      bow.scale(1, 1, 0.62); bow.translate(x, 6.55 + 1.65, 0); vidrio.push(bow);
+      for (const [y, h] of [[6.3, 0.25], [9.85, 0.35]]) {
+        const losa = new THREE.CylinderGeometry(1.55, 1.55, h, 3, 1, false, -PI / 2, PI);
+        losa.scale(1, 1, 0.66); losa.translate(x, y + h / 2, 0); piedra.push(losa);
+      }
+      // ménsula
+      const mn = new THREE.CylinderGeometry(1.1, 0.25, 0.9, 3, 1, false, -PI / 2, PI);
+      mn.scale(1, 1, 0.6); mn.translate(x, 5.85, 0); piedra.push(mn);
+    }
+    // escudo provincial en el tímpano
+    const escudo = new THREE.Group();
+    {
+      const oval = (a0, a1) => {
+        const s = new THREE.Shape(); s.moveTo(0, 0);
+        for (let i = 0; i <= 24; i++) { const a = a0 + ((a1 - a0) * i) / 24; s.lineTo(Math.cos(a) * 0.62, Math.sin(a) * 0.8); }
+        s.closePath();
+        return new THREE.ExtrudeGeometry(s, { depth: 0.12, bevelEnabled: false });
+      };
+      escudo.add(new THREE.Mesh(oval(0, PI), new THREE.MeshStandardMaterial({ color: 0x4f9ee0, roughness: 0.5 })));
+      escudo.add(new THREE.Mesh(oval(PI, PI * 2), new THREE.MeshStandardMaterial({ color: 0xf2f0ea, roughness: 0.5 })));
+      const oro = new THREE.MeshStandardMaterial({ color: 0xc99a3a, roughness: 0.35, metalness: 0.7 });
+      const aro = new THREE.TorusGeometry(1, 0.07, 6, 32); aro.scale(0.68, 0.86, 1); aro.translate(0, 0, 0.1);
+      escudo.add(new THREE.Mesh(aro, oro));
+      const laurel = new THREE.TorusGeometry(1, 0.1, 6, 32, PI * 1.5); laurel.rotateZ(-PI * 1.25); laurel.scale(0.85, 1.0, 1); laurel.translate(0, 0, 0.06);
+      escudo.add(new THREE.Mesh(laurel, new THREE.MeshStandardMaterial({ color: 0x5a7a3a, roughness: 0.5, metalness: 0.2 })));
+      const sol = new THREE.CircleGeometry(0.32, 16, 0, PI); sol.translate(0, 0.95, 0.12);
+      escudo.add(new THREE.Mesh(sol, oro));
+      const manos = new THREE.CapsuleGeometry(0.06, 0.7, 3, 8); manos.rotateZ(PI / 2); manos.translate(0, 0.05, 0.16);
+      escudo.add(new THREE.Mesh(manos, new THREE.MeshStandardMaterial({ color: 0xe8c9a5, roughness: 0.7 })));
+      escudo.position.set(0, yF + 1.05, ZC + 0.62);
+    }
+    // armar
+    const local = new THREE.Group();
+    const juntar = (arr, mat, sombra = true) => {
+      if (!arr.length) return;
+      const m = new THREE.Mesh(mergeGeometries(arr.map((x) => (x.index ? x.toNonIndexed() : x)).map((x) => { if (mat !== mVidrio) x.deleteAttribute('uv'); return x; })), mat);
+      m.castShadow = sombra; m.receiveShadow = true;
+      local.add(m);
+    };
+    juntar(piedra, mPiedra); juntar(granito, mGranito); juntar(vidrio, mVidrio); juntar(madera, mMadera);
+    local.add(escudo);
+    local.applyMatrix4(M);
+    grupo.add(local);
+    // escalinata
+    const dE = (ZC + 2.5) / 2;
+    this.m2.agregarBajo(mx + nx * dE, my + ny * dE, Math.atan2(uy, ux), (ancho + 3.4) / 2, dE, 0.6);
   }
 
   // ------------------------------------------------------------------ plátanos
@@ -1050,21 +1213,24 @@ export class Escenario {
     this.instanciar(lista, g, mat, false);
   }
 
-  // ------------------------------------------------------------------ el escudo floral
+  // ------------------------------------------------------------------ el escudo
+  // Escudo lumínico de la Plaza Independencia: el escudo de Mendoza de pie sobre un pedestal, de ~16 m.
+  // El emblema se arma acostado (como un plano del mapa) y después se para; tiene frente y dorso.
   escudo() {
     const grupo = new THREE.Group();
+    const emb = new THREE.Group();
     const tCeleste = TX.texFlores(['#6fb6ff', '#8cc8ff', '#4f9ee8', '#b5dcff'], '#2a4519', 62);
     const tBlanco = TX.texFlores(['#ffffff', '#f4f4ee', '#e8e8f2', '#fffbe8'], '#2a4519', 63);
-    const tOro = TX.texFlores(['#ffd23f', '#ffb000', '#ffe27a', '#ff9f1c'], '#3a4a1a', 64);
-    const tRojo = TX.texFlores(['#e0262c', '#c4161c', '#ff4a4a'], '#3a2a1a', 65);
-    const tVerde = TX.texFlores(['#3d6b2a', '#2f5a20', '#4f7d34'], '#1f3514', 66);
-    for (const t of [tCeleste, tBlanco, tOro, tRojo, tVerde]) t.repeat.set(0.5, 0.5);
-    const mC = new THREE.MeshStandardMaterial({ map: tCeleste, roughness: 0.9 });
-    const mB = new THREE.MeshStandardMaterial({ map: tBlanco, roughness: 0.9 });
-    const mO = new THREE.MeshStandardMaterial({ map: tOro, roughness: 0.8 });
-    const mR = new THREE.MeshStandardMaterial({ map: tRojo, roughness: 0.8 });
-    const mV = new THREE.MeshStandardMaterial({ map: tVerde, roughness: 1 });
-    const mPiedra = new THREE.MeshStandardMaterial({ color: 0xeee4d0, roughness: 0.8 });
+    for (const t of [tCeleste, tBlanco]) t.repeat.set(0.5, 0.5);
+    // esmaltes y metal dorado (el escudo es una estructura de chapa pintada con lámparas)
+    const mC = new THREE.MeshStandardMaterial({ color: 0x2f86d6, roughness: 0.42, metalness: 0.05 });
+    const mB = new THREE.MeshStandardMaterial({ color: 0xf2f1ea, roughness: 0.3, metalness: 0.05 });
+    const mO = new THREE.MeshStandardMaterial({ color: 0xe0a83a, roughness: 0.3, metalness: 0.75 });
+    const mV = new THREE.MeshStandardMaterial({ color: 0x3f6a2c, roughness: 0.5, metalness: 0.3 });
+    const mPiedra = new THREE.MeshStandardMaterial({ color: 0xe9dfca, roughness: 0.55, metalness: 0.2 });
+    const mCantera = new THREE.MeshStandardMaterial({ color: 0xcdc3b0, roughness: 0.85 });
+    const mFlorC = new THREE.MeshStandardMaterial({ map: tCeleste, roughness: 0.9 });
+    const mFlorB = new THREE.MeshStandardMaterial({ map: tBlanco, roughness: 0.9 });
     const mPiel = new THREE.MeshStandardMaterial({ color: 0xe8c9a5, roughness: 0.7 });
     const RX = 6.2, RY = 7.8; // semiejes (x = este, y = norte)
     const elipse = (rx, ry, a0, a1, n = 48) => {
@@ -1079,7 +1245,7 @@ export class Escenario {
       aMundo(g, y0);
       const m = new THREE.Mesh(g, [mat, mPiedra]);
       m.receiveShadow = true; m.castShadow = true;
-      grupo.add(m);
+      emb.add(m);
       return m;
     };
     // borde de piedra
@@ -1089,6 +1255,19 @@ export class Escenario {
     // mitad superior (norte) celeste, inferior blanca
     lecho(elipse(RX, RY, 0, PI, 48), mC, 0.35);
     lecho(elipse(RX, RY, PI, PI * 2, 48), mB, 0.35);
+    // lámparas del contorno (de noche lo iluminan; con el bloom brillan)
+    {
+      const n = 64;
+      const im = new THREE.InstancedMesh(new THREE.SphereGeometry(0.16, 8, 6),
+        new THREE.MeshStandardMaterial({ color: 0xfff1d0, emissive: 0xffc878, emissiveIntensity: 2.4, roughness: 0.3 }), n);
+      const m4 = new THREE.Matrix4();
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * PI * 2;
+        m4.makeTranslation(Math.cos(a) * (RX + 0.3), 0.66, -Math.sin(a) * (RY + 0.3));
+        im.setMatrixAt(i, m4);
+      }
+      emb.add(im);
+    }
     // sol naciente
     const sol = new THREE.Shape();
     const SY = RY + 1.4;
@@ -1104,21 +1283,52 @@ export class Escenario {
     const gd = new THREE.ExtrudeGeometry(disco, { depth: 0.55, bevelEnabled: false });
     gd.translate(0, SY, 0);
     aMundo(gd, 0.2);
-    grupo.add(new THREE.Mesh(gd, [mO, mPiedra]));
+    emb.add(new THREE.Mesh(gd, [mO, mPiedra]));
     // laureles
     for (const lado of [-1, 1]) {
       const s = new THREE.Shape();
       const pts = [];
       for (let i = 0; i <= 24; i++) {
         const a = -PI / 2 + (i / 24) * (PI * 0.92);
-        pts.push(new THREE.Vector2(lado * Math.cos(a) * (RX + 1.6), Math.sin(a) * (RY + 1.6)));
+        pts.push(new THREE.Vector2(lado * Math.cos(a) * (RX + 1.35), Math.sin(a) * (RY + 1.35)));
       }
       for (let i = 24; i >= 0; i--) {
         const a = -PI / 2 + (i / 24) * (PI * 0.92);
-        pts.push(new THREE.Vector2(lado * Math.cos(a) * (RX + 0.9), Math.sin(a) * (RY + 0.9)));
+        pts.push(new THREE.Vector2(lado * Math.cos(a) * (RX + 1.1), Math.sin(a) * (RY + 1.1)));
       }
       s.setFromPoints(pts);
-      lecho(s, mV, 0.7);
+      lecho(s, mV, 0.6);
+    }
+    // hojas de laurel de a pares a lo largo de cada rama
+    {
+      const N = 22, hojas = [];
+      for (const lado of [-1, 1]) {
+        for (let i = 0; i < N; i++) {
+          const a = -PI / 2 + ((i + 0.5) / N) * (PI * 0.9);
+          const ca = Math.cos(a), sa = Math.sin(a);
+          // tangente de la rama (hacia la punta) en el plano del dibujo
+          const tx = -lado * sa * (RX + 1.2), ty = ca * (RY + 1.2);
+          const ang = Math.atan2(ty, tx);
+          for (const k of [-1, 1]) {
+            const r = 1.2 + k * 0.42;
+            hojas.push([lado * ca * (RX + r), sa * (RY + r), ang + k * lado * 0.55, 1 - i / (N * 2.4)]);
+          }
+        }
+      }
+      const g = new THREE.SphereGeometry(1, 8, 6);
+      g.scale(0.62, 0.14, 0.24); // hoja lanceolada: larga en x, chata en el relieve
+      const im = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ color: 0x4d7f34, roughness: 0.5, metalness: 0.3 }), hojas.length);
+      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+      hojas.forEach(([x, y, ang, t], i) => {
+        // el dibujo (x, y) pasa a (x, alto, -y): girar en torno al eje vertical local
+        e.set(0, ang, 0.18);
+        q.setFromEuler(e);
+        v.set(x, 0.86, -y);
+        sc.setScalar(0.75 + 0.35 * t);
+        im.setMatrixAt(i, m4.compose(v, q, sc));
+      });
+      im.castShadow = true;
+      emb.add(im);
     }
     // cornucopias (cuernos de la abundancia)
     for (const lado of [-1, 1]) {
@@ -1140,40 +1350,105 @@ export class Escenario {
       g.computeVertexNormals();
       const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xd9a23a, roughness: 0.35, metalness: 0.6 }));
       m.castShadow = true;
-      grupo.add(m);
+      emb.add(m);
     }
     // manos estrechadas y pica con gorro frigio
     for (const lado of [-1, 1]) {
-      const brazo = new THREE.CapsuleGeometry(0.42, 3.4, 6, 12);
-      brazo.rotateZ(PI / 2);
-      brazo.translate(lado * 2.2, 0.85, -0.6);
-      const m = new THREE.Mesh(brazo, mPiel); m.castShadow = true; grupo.add(m);
-      const puno = new THREE.SphereGeometry(0.62, 14, 10);
-      puno.scale(1, 0.8, 1.1);
-      puno.translate(lado * 0.3, 0.9, -0.6);
-      const mp = new THREE.Mesh(puno, mPiel); mp.castShadow = true; grupo.add(mp);
+      // antebrazo que se afina hacia la muñeca, manga con puño blanco y mano cerrada
+      const brazo = new THREE.CylinderGeometry(0.36, 0.5, 3.0, 14);
+      brazo.rotateZ(lado * PI / 2); // la punta fina hacia la muñeca
+      brazo.translate(lado * 2.55, 0.85, -0.6);
+      const m = new THREE.Mesh(brazo, mPiel); m.castShadow = true; emb.add(m);
+      const manga = new THREE.CylinderGeometry(0.62, 0.66, 1.0, 14);
+      manga.rotateZ(PI / 2);
+      manga.translate(lado * 4.4, 0.85, -0.6);
+      const mm = new THREE.Mesh(manga, mC); mm.castShadow = true; emb.add(mm);
+      const puno = new THREE.CylinderGeometry(0.68, 0.68, 0.28, 14);
+      puno.rotateZ(PI / 2);
+      puno.translate(lado * 3.85, 0.85, -0.6);
+      emb.add(new THREE.Mesh(puno, mB));
+      const mano = new THREE.SphereGeometry(0.58, 14, 10);
+      mano.scale(1.05, 0.85, 1.15);
+      mano.translate(lado * 0.42, 0.95, -0.6 - lado * 0.12);
+      const mp = new THREE.Mesh(mano, mPiel); mp.castShadow = true; emb.add(mp);
+      // pulgar sobre el dorso de la otra mano
+      const pulgar = new THREE.CapsuleGeometry(0.15, 0.45, 4, 8);
+      pulgar.rotateZ(PI / 2);
+      pulgar.translate(-lado * 0.25, 1.4, -0.6 - lado * 0.3);
+      emb.add(new THREE.Mesh(pulgar, mPiel));
     }
     const pica = new THREE.CylinderGeometry(0.09, 0.09, 12.5, 8);
     pica.rotateX(PI / 2);
     pica.translate(0, 1.0, -0.4);
-    grupo.add(new THREE.Mesh(pica, new THREE.MeshStandardMaterial({ color: 0x6b4b2a, roughness: 0.6 })));
+    emb.add(new THREE.Mesh(pica, new THREE.MeshStandardMaterial({ color: 0x6b4b2a, roughness: 0.6 })));
     const gorro = new THREE.SphereGeometry(0.9, 16, 12);
     gorro.scale(1, 0.75, 1.2);
     gorro.translate(0, 1.2, -6.8);
-    const mg = new THREE.Mesh(gorro, new THREE.MeshStandardMaterial({ map: tRojo, color: 0xff6666, roughness: 0.7 }));
+    const mg = new THREE.Mesh(gorro, new THREE.MeshStandardMaterial({ color: 0xc41f28, roughness: 0.45 }));
     mg.castShadow = true;
-    grupo.add(mg);
+    emb.add(mg);
     const punta = new THREE.ConeGeometry(0.5, 1.2, 12);
     punta.rotateX(-PI / 2.6);
     punta.translate(0, 1.5, -7.6);
-    grupo.add(new THREE.Mesh(punta, mg.material));
+    emb.add(new THREE.Mesh(punta, mg.material));
     // cinta celeste y blanca
     for (const [k, c] of [[0, 0x8cc8ff], [1, 0xffffff]]) {
       const cinta = new THREE.TorusGeometry(1.2 + k * 0.25, 0.12, 6, 24, PI);
       cinta.rotateX(PI / 2);
       cinta.translate(0, 0.75, RY + 0.5);
-      grupo.add(new THREE.Mesh(cinta, new THREE.MeshStandardMaterial({ color: c, roughness: 0.6 })));
+      emb.add(new THREE.Mesh(cinta, new THREE.MeshStandardMaterial({ color: c, roughness: 0.6 })));
     }
+
+    // parar el emblema: el norte del dibujo (el sol) queda arriba y el relieve mira al frente
+    const E = 0.65; // ~16 m de alto con el pedestal, como el escudo lumínico real
+    emb.rotation.x = PI / 2;
+    emb.scale.setScalar(E);
+    const frente = new THREE.Group();
+    frente.add(emb);
+    const dorso = frente.clone();
+    dorso.rotation.y = PI;
+    const monumento = new THREE.Group();
+    monumento.add(frente, dorso);
+    // chapa de fondo entre el frente y el dorso
+    {
+      const g = new THREE.ExtrudeGeometry(elipse(RX + 0.6, RY + 0.6, 0, PI * 2, 64), { depth: 0.4, bevelEnabled: false, curveSegments: 24 });
+      g.translate(0, 0, -0.2);
+      const m = new THREE.Mesh(g, mPiedra);
+      m.scale.setScalar(E);
+      m.castShadow = true;
+      monumento.add(m);
+    }
+    // pedestal de dos escalones
+    const PH = 1.5;
+    for (const [w, h, d, y] of [[10.5, 0.75, 4.4, 0], [8.4, 0.75, 3.0, 0.75]]) {
+      const g = new THREE.BoxGeometry(w, h, d);
+      g.translate(0, y + h / 2, 0);
+      const m = new THREE.Mesh(g, mCantera);
+      m.castShadow = true; m.receiveShadow = true;
+      monumento.add(m);
+    }
+    const alto = (RY + 1.6) * E + PH;
+    frente.position.y = dorso.position.y = alto;
+    monumento.children[2].position.y = alto;
+    monumento.position.y = 0.2;
+    monumento.rotation.y = PI / 2; // de frente a la peatonal Sarmiento (este) y de dorso al oeste
+    grupo.add(fusionarPorMaterial(monumento));
+    // cantero de flores celestes y blancas alrededor del pedestal
+    const R = 7.6;
+    const cordon = elipse(R + 0.4, R + 0.4, 0, PI * 2, 64);
+    cordon.holes.push(new THREE.Path(elipse(R, R, 0, PI * 2, 64).getPoints().reverse()));
+    const lechoG = (shape, mat, h) => {
+      const g = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false, curveSegments: 24 });
+      aMundo(g, 0.2);
+      const m = new THREE.Mesh(g, [mat, mCantera]);
+      m.receiveShadow = true;
+      grupo.add(m);
+    };
+    lechoG(cordon, mCantera, 0.35);
+    lechoG(elipse(R, R, 0, PI, 48), mFlorC, 0.25);
+    lechoG(elipse(R, R, PI, PI * 2, 48), mFlorB, 0.25);
+    // el pedestal no se atraviesa
+    this.m2.agregarBajo(0, 0, 0, 2.3, 5.3, 3);
 
     // haz de luz para guiarte desde lejos
     const haz = new THREE.Mesh(
@@ -1305,6 +1580,7 @@ export class Escenario {
       pasto: [this.M.pasto, false, true], canal: [this.M.canal, false, true], agua: [this.M.agua, false, true],
       linea: [this.M.linea, false, true], lineaA: [this.M.lineaAmarilla, false, true], cartel: [this.M.cartel, false, false],
       metalOscuro: [this.M.metalOscuro, true, true], calle: [this.M.calle, false, false], toldo: [this.M.toldo, true, true], podo: [this.M.podo, false, true],
+      peatonal: [this.M.peatonal, false, true], riel: [this.M.riel, false, true],
     };
     for (const c of this.chunks.values()) {
       for (const [clave, geos] of c.geos) {
@@ -1337,6 +1613,7 @@ export class Escenario {
     this.anilloMeta.material.opacity = 0.35 + 0.25 * Math.sin(this.tiempo * 3);
     this.sky.position.copy(camara.position);
     this.cordilleraG.position.set(camara.position.x, 0, camara.position.z);
+    if (this.tranvia) this.tranvia.actualizar(dt);
     const lejos = this.calidad.lejos + CH;
     const cx = camara.position.x, cy = -camara.position.z;
     // los objetos chicos (árboles, autos, tanques) se recortan antes que los edificios
