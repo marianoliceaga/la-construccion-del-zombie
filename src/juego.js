@@ -235,6 +235,7 @@ export class Juego {
     if (jugando) {
       this.tiempo += dt;
       this.moverProta(dt, ent);
+      if (this.esc.tranvia) this.esc.tranvia.empujar(this.p);
       this.tFlujo -= dt;
       if (this.tFlujo <= 0) { this.m2.calcularFlujo(this.p.x, this.p.y); this.tFlujo = 0.3; }
       this.generar(dt);
@@ -243,6 +244,7 @@ export class Juego {
       this.tFin += dt;
     }
     this.moverEnemigos(dt, jugando);
+    if (this.esc.tranvia) for (const e of this.enemigos) this.esc.tranvia.empujar(e);
     this.moverProyectiles(dt);
     this.moverPilas(dt);
     this.moverParticulas(dt);

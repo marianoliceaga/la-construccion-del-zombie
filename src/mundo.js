@@ -7,6 +7,7 @@ import { FACHADA_COMUN, fachadaFrag } from './fachada.js';
 import * as DET from './detalles.js';
 import { T } from './colision.js';
 import * as EMB from './emblematicos.js';
+import { Metrotranvia } from './metrotranvia.js';
 
 const CH = 160; // tamaño de chunk (m)
 const PI = Math.PI;
@@ -186,6 +187,7 @@ export class Escenario {
     DET.cafes(this);
     DET.cables(this);
     this.escudo();
+    if (this.mapa.tranvia) this.tranvia = new Metrotranvia(this, this.mapa.tranvia);
     this.cordillera();
     this.armarChunks();
   }
@@ -1578,6 +1580,7 @@ export class Escenario {
       pasto: [this.M.pasto, false, true], canal: [this.M.canal, false, true], agua: [this.M.agua, false, true],
       linea: [this.M.linea, false, true], lineaA: [this.M.lineaAmarilla, false, true], cartel: [this.M.cartel, false, false],
       metalOscuro: [this.M.metalOscuro, true, true], calle: [this.M.calle, false, false], toldo: [this.M.toldo, true, true], podo: [this.M.podo, false, true],
+      peatonal: [this.M.peatonal, false, true], riel: [this.M.riel, false, true],
     };
     for (const c of this.chunks.values()) {
       for (const [clave, geos] of c.geos) {
@@ -1610,6 +1613,7 @@ export class Escenario {
     this.anilloMeta.material.opacity = 0.35 + 0.25 * Math.sin(this.tiempo * 3);
     this.sky.position.copy(camara.position);
     this.cordilleraG.position.set(camara.position.x, 0, camara.position.z);
+    if (this.tranvia) this.tranvia.actualizar(dt);
     const lejos = this.calidad.lejos + CH;
     const cx = camara.position.x, cy = -camara.position.z;
     // los objetos chicos (árboles, autos, tanques) se recortan antes que los edificios
