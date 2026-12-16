@@ -368,7 +368,13 @@ export const RUBROS = {
 const MARCAS = {
   'Banco Santander': ['#ec0000', '#ffffff', 'sans'], 'Personal': ['#00a3e0', '#ffffff', 'sans'],
   'Havanna': ['#13294b', '#f1e4c6', 'cursiva'], 'Banco Hipotecario': ['#f26a21', '#ffffff', 'sans'],
-  'Pago Fácil · Western Union': ['#ffdd00', '#111111', 'sans'], 'Aerolíneas Argentinas': ['#0b2a5b', '#ffffff', 'sans', '#74b9e6'],
+  'Pago Fácil · Western Union': ['#ffdd00', '#111111', 'sans'], 'Pago Fácil': ['#ffdd00', '#111111', 'sans'],
+  'Aerolíneas Argentinas': ['#0b2a5b', '#ffffff', 'sans'], 'Banco Nación': ['#0b4ea2', '#ffffff', 'serif'],
+  'Banco Galicia': ['#f26b1d', '#ffffff', 'sans'], 'Banco Supervielle': ['#d6001c', '#ffffff', 'sans'],
+  'BBVA': ['#004481', '#ffffff', 'sans'], 'Banco Macro': ['#003f7f', '#ffffff', 'sans'], 'ICBC': ['#c4161c', '#ffffff', 'sans'],
+  'Subway': ['#008c15', '#ffc600', 'sans'], "McDonald's": ['#da291c', '#ffc72c', 'sans'], 'Starbucks': ['#00704a', '#ffffff', 'sans'],
+  'Claro': ['#da291c', '#ffffff', 'sans'], 'Movistar': ['#019df4', '#ffffff', 'sans'], 'Grido': ['#0055a5', '#ffffff', 'sans'],
+  'Carrefour Express': ['#ffffff', '#1e4fa1', 'sans'],
 };
 const ESTILOS = {
   cafe: [['#3a2a20', '#f2e3c6', 'serif'], ['#111111', '#d8b56a', 'cursiva'], ['#f3efe6', '#3a2a20', 'serif']],
@@ -379,9 +385,13 @@ const ESTILOS = {
   turismo: [['#ffffff', '#0b4f9c', 'sans'], ['#0b4f9c', '#ffffff', 'sans']],
   banco: [['#0d3b66', '#ffffff', 'serif']], pagos: [['#fbc02d', '#1a237e', 'sans']],
   vinoteca: [['#4a0f1f', '#e9cf94', 'serif'], ['#1b1b1b', '#c9a25a', 'serif']],
-  libreria: [['#1f3b2d', '#efe6cf', 'serif']], farmacia: [['#ffffff', '#0f8a4a', 'sans']],
-  celulares: [['#ffffff', '#222222', 'sans']], electro: [['#263238', '#4fc3f7', 'sans']],
-  hostel: [['#2e6f6a', '#ffffff', 'sans']], hotel: [['#1a1a2e', '#e0c068', 'serif']],
+  libreria: [['#1f3b2d', '#efe6cf', 'serif'], ['#1f3c88', '#ffffff', 'sans']], farmacia: [['#ffffff', '#0f8a4a', 'sans'], ['#0f8a4a', '#ffffff', 'sans']],
+  celulares: [['#ffffff', '#222222', 'sans'], ['#1565c0', '#ffffff', 'sans']], electro: [['#263238', '#4fc3f7', 'sans'], ['#f2f2f2', '#c62828', 'sans']],
+  hostel: [['#2e6f6a', '#ffffff', 'sans']], hotel: [['#1a1a2e', '#e0c068', 'serif'], ['#f4f1ea', '#1a1a2e', 'serif']],
+  peluqueria: [['#111111', '#f0d6e8', 'cursiva'], ['#f6eef2', '#6a1b9a', 'fina']],
+  galeria: [['#2b2b2b', '#f0e6cf', 'serif'], ['#e9e4da', '#2b2b2b', 'fina']],
+  otro: [['#f2efe8', '#1d1d1d', 'sans'], ['#1d1d1d', '#f2efe8', 'sans'], ['#7a1f1f', '#ffffff', 'sans'],
+    ['#123a5a', '#ffffff', 'sans'], ['#2f4f2f', '#f2efe8', 'serif'], ['#ffffff', '#b71c1c', 'sans']],
 };
 function estiloCartel(n, rubro) {
   if (MARCAS[n]) return MARCAS[n];
@@ -394,49 +404,74 @@ const FUENTES = {
   serif: (fs) => `600 ${fs}px Georgia, "Times New Roman", serif`,
   cursiva: (fs) => `italic 600 ${fs}px Georgia, "Times New Roman", serif`,
   fina: (fs) => `300 ${fs}px "Helvetica Neue", Helvetica, Arial, sans-serif`,
+  impacto: (fs) => `400 ${fs}px Anton, Impact, sans-serif`,
 };
 
-// Atlas de carteles: los genéricos por rubro y, a continuación, los de los comercios reales
-// (claves r0, r1, ...). Todo en una sola textura, así los carteles son una llamada de dibujo por chunk.
-export function atlasCarteles(escala = 1, reales = []) {
-  const claves = Object.keys(RUBROS);
-  const W = 512, H = 128, COLS = 4;
-  const n = claves.length + reales.length;
-  const filas = Math.ceil(n / COLS);
-  const [c, x] = lienzo(W * COLS, H * filas);
-  const uv = {};
-  const celda = (i) => [(i % COLS) * W, Math.floor(i / COLS) * H];
-  const uvDe = (i) => [(i % COLS) / COLS, 1 - (Math.floor(i / COLS) + 1) / filas, 1 / COLS, 1 / filas];
-  claves.forEach((k, i) => {
+// Atlas de carteles de comercios: los genéricos por rubro y los de cada comercio real con nombre (claves r0, r1, ...;
+// los nombres repetidos comparten celda). Es una máscara de un solo canal (la letra); el fondo y el color de la
+// letra van por vértice, así entran los ~1000 carteles del mapa en una textura chica y son una llamada por chunk.
+export function atlasCarteles(escala = 1, reales = [], maxTex = 4096) {
+  const celdas = [];
+  const uv = {}, colores = {};
+  for (const k of Object.keys(RUBROS)) {
     const [txt, fondo, letra, icono] = RUBROS[k];
-    const [cx, cy] = celda(i);
-    x.fillStyle = fondo; x.fillRect(cx, cy, W, H);
-    x.strokeStyle = 'rgba(255,255,255,0.35)'; x.lineWidth = 6; x.strokeRect(cx + 6, cy + 6, W - 12, H - 12);
-    x.fillStyle = letra; x.textAlign = 'center'; x.textBaseline = 'middle';
-    let fs = 72;
-    x.font = `400 ${fs}px Anton, Impact, sans-serif`;
-    const full = icono ? `${icono} ${txt}` : txt;
-    while (x.measureText(full).width > W - 50 && fs > 30) { fs -= 4; x.font = `400 ${fs}px Anton, Impact, sans-serif`; }
-    x.fillText(full, cx + W / 2, cy + H / 2 + 4);
-    uv[k] = uvDe(i);
-  });
+    const ic = icono === '✚' || icono === '★' ? icono + ' ' : '';
+    celdas.push({ txt: ic + txt, fuente: 'impacto', claves: [k] });
+    colores[k] = [fondo, letra];
+  }
+  const porNombre = new Map();
   reales.forEach((r, k) => {
-    const i = claves.length + k;
-    const [cx, cy] = celda(i);
-    const [fondo, letra, fuente, acento] = estiloCartel(r.n, r.c);
-    x.fillStyle = fondo; x.fillRect(cx, cy, W, H);
-    // filete interior y una línea de acento abajo, como los carteles de chapa pintada
-    x.strokeStyle = letra; x.globalAlpha = 0.25; x.lineWidth = 3; x.strokeRect(cx + 9, cy + 9, W - 18, H - 18); x.globalAlpha = 1;
-    if (acento) { x.fillStyle = acento; x.fillRect(cx, cy + H - 16, W, 16); }
-    x.fillStyle = letra; x.textAlign = 'center'; x.textBaseline = 'middle';
-    let fs = 78;
-    x.font = FUENTES[fuente](fs);
-    while (x.measureText(r.n).width > W - 56 && fs > 26) { fs -= 3; x.font = FUENTES[fuente](fs); }
-    x.fillText(r.n, cx + W / 2, cy + H / 2 + (acento ? -4 : 3));
-    uv['r' + k] = uvDe(i);
+    const [fondo, letra, fuente] = estiloCartel(r.n, r.c);
+    const id = `${r.n}|${fondo}|${letra}|${fuente}`;
+    let cel = porNombre.get(id);
+    if (!cel) { cel = { txt: r.n, fuente, claves: [] }; porNombre.set(id, cel); celdas.push(cel); }
+    cel.claves.push('r' + k);
+    colores['r' + k] = [fondo, letra];
   });
-  const t = tex(reducir(c, escala), { repeat: false });
-  return { textura: t, uv };
+  // celda de 4:1; la más grande que entre en la textura
+  let CW = Math.round(320 * escala), CH = CW / 4, W = 0, filas = 0;
+  for (;;) {
+    W = Math.min(maxTex, 4096);
+    const cols = Math.floor(W / CW);
+    filas = Math.ceil(celdas.length / cols);
+    if (filas * CH <= Math.min(maxTex, 8192) || CW <= 64) { W = cols * CW; break; }
+    CW -= 32; CH = CW / 4;
+  }
+  const cols = W / CW, H = filas * CH;
+  const datos = new Uint8Array(W * H);
+  // se dibuja fila por fila en un lienzo chico y se copia el canal rojo
+  const [c, x] = lienzo(W, CH);
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  for (let f = 0; f < filas; f++) {
+    x.fillStyle = '#000'; x.fillRect(0, 0, W, CH);
+    for (let col = 0; col < cols; col++) {
+      const i = f * cols + col;
+      if (i >= celdas.length) break;
+      const cel = celdas[i], cx = col * CW;
+      // filete interior tenue, como los carteles de chapa pintada
+      x.strokeStyle = 'rgba(255,255,255,0.25)'; x.lineWidth = Math.max(1, CH * 0.03);
+      x.strokeRect(cx + CH * 0.08, CH * 0.08, CW - CH * 0.16, CH * 0.84);
+      x.fillStyle = '#fff';
+      let fs = Math.round(CH * 0.6);
+      x.font = FUENTES[cel.fuente](fs);
+      while (x.measureText(cel.txt).width > CW - CH * 0.45 && fs > CH * 0.2) { fs -= 1; x.font = FUENTES[cel.fuente](fs); }
+      x.fillText(cel.txt, cx + CW / 2, CH / 2 + CH * 0.03);
+      const v0 = (filas - 1 - f) * CH / H;
+      for (const k of cel.claves) uv[k] = [cx / W, v0, CW / W, CH / H];
+    }
+    const img = x.getImageData(0, 0, W, CH).data;
+    for (let yy = 0; yy < CH; yy++) {
+      const fila = (filas - 1 - f) * CH + (CH - 1 - yy);
+      const o = fila * W, oi = yy * W * 4;
+      for (let xx = 0; xx < W; xx++) datos[o + xx] = img[oi + xx * 4];
+    }
+  }
+  const t = new THREE.DataTexture(datos, W, H, THREE.RedFormat, THREE.UnsignedByteType);
+  t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return { textura: t, uv, colores };
 }
 
 export function abreviar(n) {

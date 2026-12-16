@@ -1046,25 +1046,30 @@ export class Escenario {
   // Genéricos por rubro en todo el mapa; en la Peatonal Sarmiento, los nombres reales de OSM.
   carteles() {
     const reales = this.mapa.carteles || [];
-    const { textura, uv } = TX.atlasCarteles(this.calidad.detalle >= 2 ? 1 : 0.5, reales);
+    const escala = [0.5, 0.8, 1][this.calidad.detalle] ?? 0.8;
+    const { textura, uv, colores } = TX.atlasCarteles(escala, reales, this.renderer.capabilities.maxTextureSize);
     textura.anisotropy = 4;
-    const mat = new THREE.MeshStandardMaterial({ map: textura, emissiveMap: textura, emissive: 0xffffff, emissiveIntensity: 0.45, roughness: 0.6 });
+    // la textura es la máscara de la letra: fondo y letra salen de los colores de cada cartel
+    const mat = new THREE.MeshStandardMaterial({ map: textura, roughness: 0.6 });
+    mat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec3 aFondo;\nattribute vec3 aLetra;\nvarying vec3 vFondo;\nvarying vec3 vLetra;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFondo = aFondo;\nvLetra = aLetra;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vFondo;\nvarying vec3 vLetra;')
+        .replace('#include <map_fragment>', 'diffuseColor.rgb = mix(vFondo, vLetra, texture2D(map, vMapUv).r);')
+        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * 0.45;');
+    };
+    mat.customProgramCacheKey = () => 'cartelMascara';
+    const colorDe = new Map();
+    const lin = (hex) => {
+      let c = colorDe.get(hex);
+      if (!c) { c = new THREE.Color(hex); colorDe.set(hex, c); }
+      return c;
+    };
     this.puntosLibros = [];
     const m2 = this.m2;
     const tmp = [];
-    // zona con carteles reales: ahí no van los genéricos
-    const zona = [];
-    const zc = this.mapa.zonaCarteles || [];
-    for (let k = 0; k < zc.length; k += 2) zona.push([zc[k], zc[k + 1]]);
-    const cercaZona = (x, y, d) => {
-      if (!zona.length) return false;
-      for (let a = 0, b = zona.length - 1; a < zona.length; b = a++) {
-        const [ax, ay] = zona[b], [bx, by] = zona[a], dx = bx - ax, dy = by - ay;
-        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
-        if (Math.hypot(x - ax - t * dx, y - ay - t * dy) < d) return true;
-      }
-      return false;
-    };
     // pared más cercana que da a la vereda
     const pared = (x, y) => {
       const ids = m2.hParedes.consultar(x, y, 22, m2.marcaP, tmp);
@@ -1091,11 +1096,16 @@ export class Escenario {
     };
     const puestos = [];
     const libre = (x, y, w) => !puestos.some((p) => Math.hypot(p.x - x, p.y - y) < (p.w + w) / 2 + 0.35);
-    const colgar = (q, uvc, w, h, y) => {
+    const colgar = (q, clave, w, h, y) => {
       const g = new THREE.PlaneGeometry(w, h);
       const at = g.attributes.uv;
-      const [u0, v0, du, dv] = uvc;
+      const [u0, v0, du, dv] = uv[clave];
       for (let i = 0; i < at.count; i++) at.setXY(i, u0 + at.getX(i) * du, v0 + at.getY(i) * dv);
+      const [cf, cl] = colores[clave].map(lin);
+      const n = at.count, af = new Float32Array(n * 3), al = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { af.set([cf.r, cf.g, cf.b], i * 3); al.set([cl.r, cl.g, cl.b], i * 3); }
+      g.setAttribute('aFondo', new THREE.BufferAttribute(af, 3));
+      g.setAttribute('aLetra', new THREE.BufferAttribute(al, 3));
       // orientar: normal del plano (0,0,1) -> (nx, 0, -ny)
       const rot = Math.atan2(q.nx, -q.ny);
       g.rotateY(rot);
@@ -1122,7 +1132,7 @@ export class Escenario {
         if (t * q.L < w / 2 + 0.2 || (1 - t) * q.L < w / 2 + 0.2) continue;
         const c = { ...q, qx: q.ax + q.ux * q.L * t, qy: q.ay + q.uy * q.L * t };
         if (!libre(c.qx, c.qy, w)) continue;
-        colgar(c, uv['r' + k], w, h, 3.35);
+        colgar(c, 'r' + k, w, h, 3.35);
         libros(c, r.c);
         break;
       }
@@ -1130,9 +1140,8 @@ export class Escenario {
     for (const [cat, x, y] of this.mapa.shops) {
       if (!uv[cat]) continue;
       const q = pared(x, y);
-      if (!q || cercaZona(q.qx, q.qy, 7)) continue;
-      if (!libre(q.qx, q.qy, 2.7) || puestos.some((p) => Math.hypot(p.x - q.qx, p.y - q.qy) < 4.5)) continue;
-      colgar(q, uv[cat], 2.7, 0.66, 3.55);
+      if (!q || !libre(q.qx, q.qy, 2.6)) continue;
+      colgar(q, cat, 2.6, 0.65, 3.35);
       libros(q, cat);
     }
     this.M.cartel = mat;
@@ -1617,7 +1626,7 @@ export class Escenario {
     const mapaMat = {
       vereda: [this.M.vereda, false, true], plaza: [this.M.plaza, false, true], cordon: [this.M.cordon, false, true],
       pasto: [this.M.pasto, false, true], canal: [this.M.canal, false, true], agua: [this.M.agua, false, true],
-      linea: [this.M.linea, false, true], lineaA: [this.M.lineaAmarilla, false, true], cartel: [this.M.cartel, false, false],
+      linea: [this.M.linea, false, true], lineaA: [this.M.lineaAmarilla, false, true], cartel: [this.M.cartel, false, false, ['aFondo', 'aLetra']],
       metalOscuro: [this.M.metalOscuro, true, true], calle: [this.M.calle, false, false], podo: [this.M.podo, false, true],
       peatonal: [this.M.peatonal, false, true], riel: [this.M.riel, false, true],
     };
@@ -1628,7 +1637,7 @@ export class Escenario {
         const limpias = geos.map((g) => {
           const ng = g.index ? g.toNonIndexed() : g;
           if (!ng.attributes.uv) ng.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(ng.attributes.position.count * 2), 2));
-          for (const k of Object.keys(ng.attributes)) if (!['position', 'normal', 'uv'].includes(k)) ng.deleteAttribute(k);
+          for (const k of Object.keys(ng.attributes)) if (!['position', 'normal', 'uv', ...(def[3] || [])].includes(k)) ng.deleteAttribute(k);
           if (!ng.attributes.normal) ng.computeVertexNormals();
           ng.clearGroups();
           return ng;
