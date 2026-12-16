@@ -363,15 +363,53 @@ export const RUBROS = {
   vinoteca: ['VINOTECA', '#5b0e2d', '#f3d9a4', '🍷'],
 };
 
-export function atlasCarteles(escala = 1) {
+// Estilo del cartel de un comercio real: las marcas conocidas con sus colores; el resto, según el rubro,
+// con variantes (fondo, letra y tipografía) elegidas por el nombre para que la cuadra no se repita.
+const MARCAS = {
+  'Banco Santander': ['#ec0000', '#ffffff', 'sans'], 'Personal': ['#00a3e0', '#ffffff', 'sans'],
+  'Havanna': ['#13294b', '#f1e4c6', 'cursiva'], 'Banco Hipotecario': ['#f26a21', '#ffffff', 'sans'],
+  'Pago Fácil · Western Union': ['#ffdd00', '#111111', 'sans'], 'Aerolíneas Argentinas': ['#0b2a5b', '#ffffff', 'sans', '#74b9e6'],
+};
+const ESTILOS = {
+  cafe: [['#3a2a20', '#f2e3c6', 'serif'], ['#111111', '#d8b56a', 'cursiva'], ['#f3efe6', '#3a2a20', 'serif']],
+  resto: [['#141414', '#f4f1ea', 'serif'], ['#5a1424', '#f3dcaa', 'serif'], ['#20352a', '#eae3cf', 'cursiva']],
+  rapida: [['#c62828', '#ffffff', 'sans'], ['#f6c400', '#7a1010', 'sans']],
+  bar: [['#101010', '#ff5fa2', 'cursiva'], ['#101820', '#7fe3ff', 'sans']],
+  ropa: [['#f5f5f2', '#111111', 'fina'], ['#111111', '#f5f5f2', 'fina'], ['#2b2b2b', '#e8d9b8', 'serif']],
+  turismo: [['#ffffff', '#0b4f9c', 'sans'], ['#0b4f9c', '#ffffff', 'sans']],
+  banco: [['#0d3b66', '#ffffff', 'serif']], pagos: [['#fbc02d', '#1a237e', 'sans']],
+  vinoteca: [['#4a0f1f', '#e9cf94', 'serif'], ['#1b1b1b', '#c9a25a', 'serif']],
+  libreria: [['#1f3b2d', '#efe6cf', 'serif']], farmacia: [['#ffffff', '#0f8a4a', 'sans']],
+  celulares: [['#ffffff', '#222222', 'sans']], electro: [['#263238', '#4fc3f7', 'sans']],
+  hostel: [['#2e6f6a', '#ffffff', 'sans']], hotel: [['#1a1a2e', '#e0c068', 'serif']],
+};
+function estiloCartel(n, rubro) {
+  if (MARCAS[n]) return MARCAS[n];
+  const v = ESTILOS[rubro] || [[RUBROS[rubro]?.[1] || '#222', RUBROS[rubro]?.[2] || '#fff', 'sans']];
+  let h = 0; for (const ch of n) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return v[h % v.length];
+}
+const FUENTES = {
+  sans: (fs) => `700 ${fs}px "Trebuchet MS", Arial, Helvetica, sans-serif`,
+  serif: (fs) => `600 ${fs}px Georgia, "Times New Roman", serif`,
+  cursiva: (fs) => `italic 600 ${fs}px Georgia, "Times New Roman", serif`,
+  fina: (fs) => `300 ${fs}px "Helvetica Neue", Helvetica, Arial, sans-serif`,
+};
+
+// Atlas de carteles: los genéricos por rubro y, a continuación, los de los comercios reales
+// (claves r0, r1, ...). Todo en una sola textura, así los carteles son una llamada de dibujo por chunk.
+export function atlasCarteles(escala = 1, reales = []) {
   const claves = Object.keys(RUBROS);
   const W = 512, H = 128, COLS = 4;
-  const filas = Math.ceil(claves.length / COLS);
+  const n = claves.length + reales.length;
+  const filas = Math.ceil(n / COLS);
   const [c, x] = lienzo(W * COLS, H * filas);
   const uv = {};
+  const celda = (i) => [(i % COLS) * W, Math.floor(i / COLS) * H];
+  const uvDe = (i) => [(i % COLS) / COLS, 1 - (Math.floor(i / COLS) + 1) / filas, 1 / COLS, 1 / filas];
   claves.forEach((k, i) => {
     const [txt, fondo, letra, icono] = RUBROS[k];
-    const cx = (i % COLS) * W, cy = Math.floor(i / COLS) * H;
+    const [cx, cy] = celda(i);
     x.fillStyle = fondo; x.fillRect(cx, cy, W, H);
     x.strokeStyle = 'rgba(255,255,255,0.35)'; x.lineWidth = 6; x.strokeRect(cx + 6, cy + 6, W - 12, H - 12);
     x.fillStyle = letra; x.textAlign = 'center'; x.textBaseline = 'middle';
@@ -380,7 +418,22 @@ export function atlasCarteles(escala = 1) {
     const full = icono ? `${icono} ${txt}` : txt;
     while (x.measureText(full).width > W - 50 && fs > 30) { fs -= 4; x.font = `400 ${fs}px Anton, Impact, sans-serif`; }
     x.fillText(full, cx + W / 2, cy + H / 2 + 4);
-    uv[k] = [(i % COLS) / COLS, 1 - (Math.floor(i / COLS) + 1) / filas, 1 / COLS, 1 / filas];
+    uv[k] = uvDe(i);
+  });
+  reales.forEach((r, k) => {
+    const i = claves.length + k;
+    const [cx, cy] = celda(i);
+    const [fondo, letra, fuente, acento] = estiloCartel(r.n, r.c);
+    x.fillStyle = fondo; x.fillRect(cx, cy, W, H);
+    // filete interior y una línea de acento abajo, como los carteles de chapa pintada
+    x.strokeStyle = letra; x.globalAlpha = 0.25; x.lineWidth = 3; x.strokeRect(cx + 9, cy + 9, W - 18, H - 18); x.globalAlpha = 1;
+    if (acento) { x.fillStyle = acento; x.fillRect(cx, cy + H - 16, W, 16); }
+    x.fillStyle = letra; x.textAlign = 'center'; x.textBaseline = 'middle';
+    let fs = 78;
+    x.font = FUENTES[fuente](fs);
+    while (x.measureText(r.n).width > W - 56 && fs > 26) { fs -= 3; x.font = FUENTES[fuente](fs); }
+    x.fillText(r.n, cx + W / 2, cy + H / 2 + (acento ? -4 : 3));
+    uv['r' + k] = uvDe(i);
   });
   const t = tex(reducir(c, escala), { repeat: false });
   return { textura: t, uv };

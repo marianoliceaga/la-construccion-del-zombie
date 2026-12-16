@@ -97,51 +97,6 @@ export function techos(esc, lista) {
   instancias(esc, salas, sala, new THREE.MeshStandardMaterial({ roughness: 0.92 }), { sombra: true, colores: true });
 }
 
-// ---------------------------------------------------------------- toldos de lona sobre los locales
-export function crearToldos(esc) {
-  const c = document.createElement('canvas'); c.width = 256; c.height = 256;
-  const x = c.getContext('2d');
-  const combos = [['#1f5f3a', '#efe8d8'], ['#8c1d1d', '#efe8d8'], ['#1d3f7a', '#e8e4da'], ['#3a3a3a', '#3a3a3a'], ['#b5651d', '#f1e3c6'], ['#5b1f4a', '#5b1f4a'], ['#2a6e72', '#f0ece2'], ['#9a2a2a', '#9a2a2a']];
-  combos.forEach(([a, b], i) => {
-    for (let k = 0; k < 16; k++) { x.fillStyle = k % 2 ? b : a; x.fillRect(k * 16, i * 32, 16, 32); }
-  });
-  // suciedad
-  const r = rng(9);
-  for (let i = 0; i < 4000; i++) { x.globalAlpha = 0.05; x.fillStyle = r() > 0.5 ? '#000' : '#fff'; x.fillRect(r() * 256, r() * 256, 2, 2); }
-  x.globalAlpha = 1;
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 4;
-  esc.M.toldo = new THREE.MeshStandardMaterial({ map: t, roughness: 0.9, side: THREE.DoubleSide });
-  esc.nCombosToldo = combos.length;
-}
-
-// Llamado por cada muro de frente comercial: agrega toldos sobre algunos locales abiertos
-export function toldosEnMuro(esc, p, q, L, nx, ny, seed) {
-  const nLoc = Math.max(1, Math.floor(L / 4.6 + 0.5));
-  const lw = L / nLoc;
-  const ux = (q[0] - p[0]) / L, uy = (q[1] - p[1]) / L;
-  for (let cid = 0; cid < nLoc; cid++) {
-    const h = h13(cid, 7, seed);
-    if (h < 0.22) continue; // cortina metálica baja
-    if (h13(cid, 21, seed) > 0.38) continue;
-    const a = cid * lw + lw * 0.08, b = cid * lw + lw * 0.92;
-    const combo = Math.floor(h13(cid, 22, seed) * esc.nCombosToldo);
-    const v0 = 1 - (combo + 0.1) / esc.nCombosToldo, v1 = 1 - (combo + 0.9) / esc.nCombosToldo;
-    const sal = 1.25, y0 = 3.2, y1 = 2.6;
-    const P = (t, o, y) => [p[0] + ux * t + nx * o, y, -(p[1] + uy * t + ny * o)];
-    const A = P(a, 0.02, y0), B = P(b, 0.02, y0), C = P(b, sal, y1), D = P(a, sal, y1);
-    const C2 = P(b, sal, y1 - 0.28), D2 = P(a, sal, y1 - 0.28);
-    const reps = (b - a) / 1.0;
-    const pos = [...A, ...B, ...C, ...A, ...C, ...D, ...D, ...C, ...C2, ...D, ...C2, ...D2];
-    const uv = [0, v0, reps, v0, reps, v1, 0, v0, reps, v1, 0, v1, 0, v1, reps, v1, reps, v0, 0, v1, reps, v0, 0, v0];
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    g.computeVertexNormals();
-    const mx = p[0] + ux * (a + b) / 2, my = p[1] + uy * (a + b) / 2;
-    esc.agregar('toldo', g, mx, my);
-  }
-}
-
 // ---------------------------------------------------------------- autos estacionados
 // Cada modelo es una sola geometría (carrocería, vidrios, ruedas, ópticas, patentes) con un material
 // común: los vértices llevan color y parámetros (cuánto toma el color de la instancia, rugosidad,
