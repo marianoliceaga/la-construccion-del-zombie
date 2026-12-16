@@ -11,9 +11,11 @@ export class Sonido {
   }
 
   iniciar() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    if (this.ctx) { this.despertar(); return; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
+    // iOS: sesión de reproducción, así suena aunque el iPhone esté en modo silencio
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
     const ctx = new AC();
     this.ctx = ctx;
     const comp = ctx.createDynamicsCompressor();
@@ -38,8 +40,23 @@ export class Sonido {
     this.timer = setInterval(() => this.programar(), 25);
     document.addEventListener('visibilitychange', () => {
       if (!this.ctx) return;
-      if (document.hidden) this.ctx.suspend(); else if (this.activo) this.ctx.resume();
+      if (document.hidden) this.ctx.suspend(); else if (this.activo) this.ctx.resume().catch(() => {});
     });
+    this.despertar();
+  }
+
+  // Llamar dentro de un gesto (toque, clic, tecla). En iOS el contexto puede quedar 'suspended' o
+  // 'interrupted' (llamada, cambio de app); se reanuda y se toca un sonido mudo para habilitar la salida.
+  despertar() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state === 'closed') return;
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
+    try {
+      const s = ctx.createBufferSource();
+      s.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+      s.connect(ctx.destination);
+      s.start(0);
+    } catch {}
   }
 
   alternar() {

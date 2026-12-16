@@ -9,6 +9,7 @@ import { Entrada } from './entrada.js';
 import { Juego, DIF } from './juego.js';
 import { abreviar } from './texturas.js';
 import { Post } from './post.js';
+import { diag, diagEstado, diagActivo } from './diag.js';
 
 const $ = (id) => document.getElementById(id);
 const esperarCuadro = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
@@ -110,7 +111,18 @@ async function arrancar() {
   post.ocultarEnAO(...esc.sinAO);
   barraCarga(0.86);
   await esperarCuadro();
-  const fabrica = new Fabrica(Q.sombras > 0, await promReales);
+  if (diagActivo) {
+    const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
+    diagEstado('GPU', `${ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)} · calidad ${Q.nivel}${Q.movil ? ' (táctil)' : ''}`);
+  }
+  // si los avatares realistas no llegan a dibujarse en este navegador, quedan los personajes simples
+  let reales = await promReales;
+  if (reales) {
+    const ok = seVe(renderer, esc.scene, reales.protagonista(false).mesh);
+    if (!ok) { console.warn('Los personajes realistas no se dibujan en este navegador: se usan los simples'); reales = null; }
+  }
+  const fabrica = new Fabrica(Q.sombras > 0, reales);
+  if (diagActivo) diagEstado('personajes', reales ? 'realistas (prueba de dibujo bien)' : `simples · prueba de dibujo: ${seVe(renderer, esc.scene, fabrica.protagonista().mesh) ? 'bien' : 'FALLA'}`);
   sonido = new Sonido();
   entrada = new Entrada();
   juego = new Juego({ esc, m2, mapa, camara, fabrica, sonido, ui: UI });
@@ -132,6 +144,20 @@ async function arrancar() {
   post.render(0);
   esc.scene.remove(p1.mesh, p2.mesh);
   juego.prota.mesh.visible = false;
+  if (diagActivo) {
+    const rotos = renderer.info.programs.filter((pr) => pr.diagnostics && !pr.diagnostics.runnable);
+    diagEstado('shaders', `${renderer.info.programs.length} programas, ${rotos.length} con error`);
+    for (const pr of rotos) {
+      const d = pr.diagnostics;
+      diag('SHADER', pr.name, d.programLog, d.vertexShader.log, d.fragmentShader.log);
+    }
+    setInterval(() => {
+      const c = sonido.ctx;
+      diagEstado('audio', `${c ? c.state + ' ' + c.sampleRate + ' Hz' : 'sin contexto'} · sesión ${navigator.audioSession ? navigator.audioSession.type : 'no disponible'} · sonido ${sonido.activo ? 'sí' : 'no'} · música ${sonido.modo}`);
+      const m = juego.prota.mesh;
+      diagEstado('protagonista', `visible ${m.visible} · en escena ${!!m.parent} · pos ${m.position.toArray().map((v) => v.toFixed(1)).join(', ')} · cuadros ${renderer.info.render.frame}`);
+    }, 1000);
+  }
   barraCarga(1);
 
   conectarUI();
@@ -139,6 +165,48 @@ async function arrancar() {
   mostrar('p-menu');
   reloj.start();
   renderer.setAnimationLoop(bucle);
+}
+
+// ------------------------------------------------------------------ prueba de dibujo
+// Dibuja un personaje solo, dentro de la escena real (mismas luces y entorno, así compila el mismo shader
+// que en el juego) pero en una capa propia, en un cuadro chico con fondo transparente, y cuenta los píxeles
+// que tapa. Detecta navegadores donde el shader, la textura o el esqueleto fallan sin dar error.
+const CAPA_PRUEBA = 7;
+function seVe(renderer, escena, obj) {
+  obj.position.set(0, 0, 0);
+  obj.traverse((o) => o.layers.set(CAPA_PRUEBA));
+  escena.add(obj);
+  obj.updateMatrixWorld(true);
+  const luces = [];
+  escena.traverse((o) => { if (o.isLight && !o.layers.isEnabled(CAPA_PRUEBA)) { o.layers.enable(CAPA_PRUEBA); luces.push(o); } });
+  const fondo = escena.background;
+  escena.background = null;
+  const cam = new THREE.PerspectiveCamera(30, 0.5, 0.1, 20);
+  cam.layers.set(CAPA_PRUEBA);
+  cam.position.set(0, 0.9, 4.5);
+  cam.lookAt(0, 0.9, 0);
+  const W = 16, H = 32;
+  const rt = new THREE.WebGLRenderTarget(W, H);
+  const previo = renderer.getRenderTarget(), color = renderer.getClearColor(new THREE.Color()), alfa = renderer.getClearAlpha();
+  const auto = renderer.shadowMap.autoUpdate;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.setRenderTarget(rt);
+  renderer.setClearColor(0x000000, 0);
+  renderer.clear();
+  renderer.render(escena, cam);
+  const px = new Uint8Array(W * H * 4);
+  renderer.readRenderTargetPixels(rt, 0, 0, W, H, px);
+  renderer.setRenderTarget(previo);
+  renderer.setClearColor(color, alfa);
+  renderer.shadowMap.autoUpdate = auto;
+  escena.background = fondo;
+  for (const l of luces) l.layers.disable(CAPA_PRUEBA);
+  escena.remove(obj);
+  rt.dispose();
+  let n = 0;
+  for (let i = 3; i < px.length; i += 4) if (px[i] > 0) n++;
+  diag('prueba de dibujo:', n, 'píxeles de', W * H);
+  return n >= 12;
 }
 
 // ------------------------------------------------------------------ cámara de menú
@@ -551,15 +619,15 @@ function conectarUI() {
   entrada.alPausa = () => {
     if (juego.estado === 'jugando' || juego.estado === 'cuenta') pausar(!pausado);
   };
-  // primer gesto: arrancar audio y música de menú
-  const primerGesto = () => {
-    sonido.iniciar();
-    if (juego.estado === 'inactivo') sonido.musica('menu');
-    removeEventListener('pointerdown', primerGesto);
-    removeEventListener('keydown', primerGesto);
+  // gestos: arrancar el audio y la música de menú. En iOS solo un toque completo (touchend/click) habilita
+  // el audio, pointerdown no alcanza; y el contexto puede quedar suspendido o interrumpido más tarde,
+  // así que cada gesto lo despierta si hace falta.
+  let musicaMenu = false;
+  const gesto = () => {
+    if (!sonido.ctx || sonido.ctx.state !== 'running') sonido.iniciar();
+    if (!musicaMenu) { musicaMenu = true; if (juego.estado === 'inactivo') sonido.musica('menu'); }
   };
-  addEventListener('pointerdown', primerGesto);
-  addEventListener('keydown', primerGesto);
+  for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) addEventListener(ev, gesto, { passive: true });
 
   pantalla.addEventListener('click', (e) => {
     const b = e.target.closest('button');
