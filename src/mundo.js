@@ -106,6 +106,20 @@ function separarGrupos(geo) {
   return res;
 }
 
+// Quita las caras que miran hacia abajo (la tapa inferior de un extruido apoyado en el suelo no se ve nunca)
+function sinFondo(g) {
+  const N = g.attributes.normal, n = g.attributes.position.count, quedan = [];
+  for (let t = 0; t < n; t += 3) if (N.getY(t) > -0.5) quedan.push(t);
+  if (quedan.length * 3 === n) return g;
+  const ng = new THREE.BufferGeometry();
+  for (const [nombre, attr] of Object.entries(g.attributes)) {
+    const it = attr.itemSize, a = new attr.array.constructor(quedan.length * 3 * it);
+    quedan.forEach((t, j) => a.set(attr.array.subarray(t * it, (t + 3) * it), j * 3 * it));
+    ng.setAttribute(nombre, new THREE.BufferAttribute(a, it));
+  }
+  return ng;
+}
+
 // Plano XY (mapa) -> mundo XZ: (x, y, z) -> (x, z, -y)
 // Junta todas las mallas de un grupo en una por material (las mallas instanciadas quedan aparte).
 // Un monumento armado con decenas de piezas pasa a costar un puñado de llamadas de dibujo.
@@ -359,6 +373,7 @@ export class Escenario {
       luz.shadow.normalBias = 0.06;
       luz.shadow.radius = this.calidad.nivel === 'baja' ? 1 : 2.5;
       luz.shadow.blurSamples = 12;
+      cam.layers.enable(1); // capa 1: mallas que solo proyectan sombra (núcleos de copas, palmeras)
       cam.updateProjectionMatrix();
     }
     sc.add(luz);
@@ -451,7 +466,8 @@ export class Escenario {
     const add = (poly, mTop, h = 0.9, top = 0.2) => {
       const g = new THREE.ExtrudeGeometry(forma(poly), { depth: h, bevelEnabled: false });
       aMundo(g, top - h);
-      const [capas, lados] = separarGrupos(g);
+      const [capas0, lados] = separarGrupos(g);
+      const capas = sinFondo(capas0);
       const [cx, cy] = centro(poly.o);
       this.agregar(mTop, capas, cx, cy);
       if (lados) this.agregar('cordon', lados, cx, cy);
@@ -890,8 +906,12 @@ export class Escenario {
       const nucLejos = racimo(0, rr); nucLejos.scale(rh * 0.68, rv * 0.55, rh * 0.68); nucLejos.translate(0, cy, 0);
       nucLejos.computeVertexNormals();
       // las ramas conservan las normales suaves del cilindro (recalcularlas después de unir las deja facetadas)
-      const tronco = mergeGeometries([armar(false), conAtributo(nuc, 1)]);
-      const troncoLejos = mergeGeometries([armar(true), conAtributo(nucLejos, 1)]);
+      // tronco con el núcleo (solo para la cámara de sombras) y tronco solo (lo que se ve): el núcleo se
+      // descartaba píxel a píxel en la pasada principal, pero sus triángulos se procesaban igual
+      const ramas = armar(false), ramasLejos = armar(true);
+      // la sombra no distingue ramitas ni facetas del tronco: el sustituto cercano usa las ramas de lejos
+      const tronco = mergeGeometries([ramasLejos.clone(), conAtributo(nuc, 1)]);
+      const troncoLejos = mergeGeometries([ramasLejos, conAtributo(nucLejos, 1)]);
 
       // racimos de hojas dentro de la envolvente de la copa (versión cercana y versión liviana para lejos)
       const lr = [], lrLejos = [];
@@ -933,7 +953,7 @@ export class Escenario {
       }
       const hojas = mergeGeometries(lr);
       const hojasLejos = mergeGeometries(lrLejos);
-      return { tronco, troncoLejos, hojas, hojasLejos };
+      return { tronco, troncoLejos, ramas, ramasLejos, hojas, hojasLejos };
     });
 
     // especie por tramo de cuadra (las calles mendocinas suelen tener una especie dominante)
@@ -974,7 +994,7 @@ export class Escenario {
         if (!n) return;
         const E = ESPECIES[ie], G = geos[ie];
         const iC = new THREE.InstancedMesh(G.hojas, this.M.hojas, n);
-        const iT = new THREE.InstancedMesh(G.tronco, this.M.corteza, n);
+        const iT = new THREE.InstancedMesh(G.ramas, this.M.corteza, n);
         lista.forEach((t, k) => {
           const sc = t[2];
           e.set((r() - 0.5) * 0.06, r() * PI * 2, (r() - 0.5) * 0.06); q.setFromEuler(e);
@@ -995,11 +1015,21 @@ export class Escenario {
           iT.setColorAt(k, ct);
         });
         for (const im of [iC, iT]) { im.computeBoundingSphere(); im.receiveShadow = true; c.grupo.add(im); }
-        (c.lodHojas ||= []).push({ im: iC, cerca: G.hojas, lejos: G.hojasLejos }, { im: iT, cerca: G.tronco, lejos: G.troncoLejos });
-        // el pase de AO no respeta el alphaTest de las hojas ni el núcleo invisible: los árboles quedan fuera
+        (c.lodHojas ||= []).push({ im: iC, cerca: G.hojas, lejos: G.hojasLejos }, { im: iT, cerca: G.ramas, lejos: G.ramasLejos });
+        // el pase de AO no respeta el alphaTest de las hojas: los árboles quedan fuera
         this.sinAO.push(iC, iT);
         (c.menores ||= []).push(iC, iT);
-        iT.castShadow = sombraArboles;
+        iT.castShadow = false;
+        if (sombraArboles && this.luz.castShadow) {
+          // la sombra del árbol (tronco + copa densa) la dibuja una copia que solo ve la cámara de sombras (capa 1)
+          const iS = new THREE.InstancedMesh(G.tronco, this.M.corteza, n);
+          iS.instanceMatrix = iT.instanceMatrix;
+          iS.layers.set(1); iS.castShadow = true; iS.receiveShadow = false;
+          iS.computeBoundingSphere();
+          c.grupo.add(iS);
+          c.lodHojas.push({ im: iS, cerca: G.tronco, lejos: G.troncoLejos });
+          c.menores.push(iS);
+        }
       });
     }
   }
@@ -1021,15 +1051,21 @@ export class Escenario {
         pos.push([x, y, Math.atan2(-ny, -nx)]);
       }
     }
-    const poste = new THREE.CylinderGeometry(0.07, 0.1, 6.2, 8);
+    // poste, brazo y cabezal en una sola malla instanciada (una llamada por chunk): un atlas de dos texeles
+    // pinta el metal y el foco, y el emissiveMap hace que solo el foco brille
+    const uvEn = (g, u) => { g = g.toNonIndexed(); const uv = g.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setXY(k, u, 0.5); return g; };
+    const poste = new THREE.CylinderGeometry(0.07, 0.1, 6.2, 6, 1, true);
     poste.translate(0, 3.1, 0);
     const brazo = new THREE.BoxGeometry(1.8, 0.07, 0.07);
     brazo.translate(0.85, 6.1, 0);
-    const geoP = mergeGeometries([poste.toNonIndexed(), brazo.toNonIndexed()]);
     const cab = new THREE.BoxGeometry(0.6, 0.14, 0.3);
     cab.translate(1.7, 6.0, 0);
-    this.instanciar(pos, geoP, this.M.metal, true);
-    this.instanciar(pos, cab, this.M.foco, false);
+    const geo = mergeGeometries([uvEn(poste, 0.25), uvEn(brazo, 0.25), uvEn(cab, 0.75)]);
+    if (!this.M.farol) {
+      const dt = (a, b, srgb) => { const t = new THREE.DataTexture(new Uint8Array([...a, 255, ...b, 255]), 2, 1); t.magFilter = t.minFilter = THREE.NearestFilter; if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; };
+      this.M.farol = new THREE.MeshStandardMaterial({ map: dt([47, 50, 54], [255, 240, 208], true), emissiveMap: dt([0, 0, 0], [255, 255, 255]), emissive: 0xffc070, emissiveIntensity: 2.2, roughness: 0.45, metalness: 0.6 });
+    }
+    this.instanciar(pos, geo, this.M.farol, true);
   }
 
   instanciar(lista, geo, mat, sombra) {
@@ -1241,8 +1277,7 @@ export class Escenario {
     const mBorde = new THREE.MeshStandardMaterial({ color: 0xcfc8b8, roughness: 0.6 });
     const mTierra = new THREE.MeshStandardMaterial({ color: 0x3a2c20, roughness: 1 });
     const mPlanta = new THREE.MeshStandardMaterial({ map: this.M.hojasPlanta, alphaTest: 0.4, side: THREE.DoubleSide, color: 0x9fc070, roughness: 0.85 });
-    this.instanciar(b0, banco, this.M.madera, true);
-    this.instanciar(b2, banco, this.M.madera, true);
+    this.instanciar(b0.concat(b2), banco, this.M.madera, true); // mismo banco de madera: una sola malla
     this.instanciar(b1, cantero, mCant, true);
     this.instanciar(b1, borde, mBorde, false);
     this.instanciar(b1, tierra, mTierra, false);

@@ -5,7 +5,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as TX from './texturas.js';
-import { juntar, MAT_COLOR } from './emblematicos.js';
 
 const PI = Math.PI;
 // mallas agregadas por este módulo (para medir su costo)
@@ -40,7 +39,7 @@ const enSitio = (x, y, y0, ang, s = 1) => new THREE.Matrix4().compose(V(x, y0, -
 const rumbo = (dx, dy) => Math.atan2(dx, -dy);
 
 // Figura humana de alto h parada en el origen, mirando a +z. Las manos van a puntos dados (en fracciones de h).
-function persona(o, col, h, { manoD = [0.24, 0.42, 0.05], manoI = [-0.24, 0.42, 0.05], tunica = false, capa = false, piernas = 'pie' } = {}) {
+function persona(o, col, h, { manoD = [0.24, 0.42, 0.05], manoI = [-0.24, 0.42, 0.05], tunica = false, capa = false, piernas = 'pie', det = 1 } = {}) {
   const k = (x, y, z) => V(x * h, y * h, z * h);
   if (piernas === 'pie') {
     for (const s of [-1, 1]) palo(o, col, k(s * 0.08, 0.5, 0), k(s * 0.1, 0.02, 0.02), 0.065 * h, 0.045 * h);
@@ -48,7 +47,7 @@ function persona(o, col, h, { manoD = [0.24, 0.42, 0.05], manoI = [-0.24, 0.42, 
     for (const s of [-1, 1]) { palo(o, col, k(s * 0.1, 0.5, 0), k(s * 0.2, 0.36, 0.14), 0.06 * h, 0.05 * h); palo(o, col, k(s * 0.2, 0.36, 0.14), k(s * 0.2, 0.08, 0.04), 0.05 * h, 0.04 * h); }
   }
   if (tunica) cil(o, col, 0.2 * h, 0.12 * h, 0.58 * h, 0, 0, 0, 10);
-  bola(o, col, k(0, 0.68, 0), 0.14 * h, 0.2 * h, 0.095 * h);
+  bola(o, col, k(0, 0.68, 0), 0.14 * h, 0.2 * h, 0.095 * h, det);
   bola(o, col, k(0, 0.79, 0), 0.19 * h, 0.06 * h, 0.1 * h, 0);
   if (capa) { const g = new THREE.CylinderGeometry(0.17 * h, 0.27 * h, 0.55 * h, 10, 1, true, PI * 0.5, PI); g.translate(0, 0.52 * h, -0.02 * h); o.push([g, col]); }
   for (const [s, m] of [[1, manoD], [-1, manoI]]) {
@@ -57,7 +56,7 @@ function persona(o, col, h, { manoD = [0.24, 0.42, 0.05], manoI = [-0.24, 0.42, 
     palo(o, col, hombro, codo, 0.045 * h, 0.038 * h); palo(o, col, codo, mano, 0.038 * h, 0.03 * h);
   }
   palo(o, col, k(0, 0.82, 0), k(0, 0.9, 0), 0.04 * h);
-  bola(o, col, k(0, 0.94, 0.005), 0.062 * h, 0.075 * h, 0.068 * h);
+  bola(o, col, k(0, 0.94, 0.005), 0.062 * h, 0.075 * h, 0.068 * h, det);
 }
 
 // ------------------------------------------------------------------ monumentos
@@ -121,7 +120,7 @@ function loba(o) {
   }
   palo(o, BRONCE, V(-1.05, 0.95, 0), V(-1.4, 0.35, 0), 0.08, 0.04, 5);
   // mellizos mamando
-  for (const s of [-1, 1]) { const g0 = o.length; persona(o, BRONCE, 0.55, { manoD: [0.2, 0.75, 0.2], manoI: [-0.2, 0.75, 0.2], piernas: 'monta' }); mover(o, g0, new THREE.Matrix4().makeRotationY(s * 0.6 + PI / 2).setPosition(s * 0.25, 0.02, s * 0.35)); }
+  for (const s of [-1, 1]) { const g0 = o.length; persona(o, BRONCE, 0.55, { manoD: [0.2, 0.75, 0.2], manoI: [-0.2, 0.75, 0.2], piernas: 'monta', det: 0 }); mover(o, g0, new THREE.Matrix4().makeRotationY(s * 0.6 + PI / 2).setPosition(s * 0.25, 0.02, s * 0.35)); }
   mover(o, i0, new THREE.Matrix4().makeTranslation(0, y, 0));
 }
 
@@ -140,7 +139,7 @@ function friso(o) {
     caja(o, '#b7aea0', 2.05, 2.9, 0.55, 0, 0, 0);
     caja(o, '#9d9486', 2.1, 0.25, 0.7, 0, 2.9, 0);
     const f0 = o.length;
-    persona(o, '#7d6f5c', 1.7 + (k % 3) * 0.15, { manoD: [0.28, 0.75 + (k % 2) * 0.2, 0.05], manoI: [-0.28, 0.5 + ((k + 1) % 2) * 0.35, 0.05] });
+    persona(o, '#7d6f5c', 1.7 + (k % 3) * 0.15, { manoD: [0.28, 0.75 + (k % 2) * 0.2, 0.05], manoI: [-0.28, 0.5 + ((k + 1) % 2) * 0.35, 0.05], det: 0 });
     mover(o, f0, new THREE.Matrix4().makeScale(1, 1, 0.35).setPosition(0, 0.5, 0.3));
     mover(o, i0, new THREE.Matrix4().makeRotationY(-a).setPosition(Math.sin(a) * R, 0, R - Math.cos(a) * R));
   }
@@ -243,7 +242,7 @@ function dentro(o, x, y) {
 function areaFirmada(o) { let a = 0; for (let i = 0, j = o.length - 2; i < o.length; j = i, i += 2) a += o[j] * o[i + 1] - o[i] * o[j + 1]; return a / 2; }
 
 // Pretil revestido (azulejos o venecitas) alrededor del agua: un tramo por lado, con UV en metros.
-function pretil(o, uMetro, vAlto) {
+function pretil(o, uMetro, vAlto, alto = 0.72, yc = SUELO + 0.26) {
   const geos = [], ccw = areaFirmada(o) > 0;
   for (let i = 0, j = o.length - 2; i < o.length; j = i, i += 2) {
     const ax = o[j], ay = o[j + 1], bx = o[i], by = o[i + 1];
@@ -251,11 +250,11 @@ function pretil(o, uMetro, vAlto) {
     if (L < 0.05) continue;
     let nx = (by - ay) / L, ny = -(bx - ax) / L;
     if (!ccw) { nx = -nx; ny = -ny; }
-    const g = new THREE.BoxGeometry(L + 0.34, 0.72, 0.34);
+    const g = new THREE.BoxGeometry(L + 0.34, alto, 0.34);
     const uv = g.attributes.uv;
     for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * (L + 0.34) / uMetro, uv.getY(k) * vAlto);
     g.rotateY(Math.atan2(by - ay, bx - ax));
-    g.translate((ax + bx) / 2 + nx * 0.12, SUELO + 0.26, -((ay + by) / 2 + ny * 0.12));
+    g.translate((ax + bx) / 2 + nx * 0.12, yc, -((ay + by) / 2 + ny * 0.12));
     geos.push(g);
   }
   return geos;
@@ -265,6 +264,42 @@ function chorro(jets, x, y, h, r = 0.09) {
   // columna de agua y la corona que cae en paraguas
   const g = new THREE.CylinderGeometry(r * 0.5, r, h, 5, 1, true); g.translate(x, SUELO + 0.15 + h / 2, -y); jets.push(g);
   const hc = Math.min(1.0, h * 0.3), c = new THREE.ConeGeometry(r * 2.6 + h * 0.04, hc, 8, 1, true); c.translate(x, SUELO + 0.15 + h - hc / 2, -y); jets.push(c);
+}
+
+// ------------------------------------------------------------------ fundido
+// Colores por vértice en lineal; lo que pasa de 1 se emite (el vidrio de los faroles), así monumentos,
+// faroles, gradas y juegos de una plaza van en una sola malla.
+const MAT_PLAZA = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 });
+MAT_PLAZA.onBeforeCompile = (sh) => {
+  sh.fragmentShader = sh.fragmentShader
+    .replace('#include <color_fragment>', '#include <color_fragment>\nvec3 brillo = max(vColor.rgb - 1.0, 0.0);\ndiffuseColor.rgb = min(diffuseColor.rgb, vec3(1.0));')
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += brillo;');
+};
+MAT_PLAZA.customProgramCacheKey = () => 'plazaBrillo';
+const _c = new THREE.Color();
+function sinFondo(g) {
+  const N = g.attributes.normal, n = g.attributes.position.count, quedan = [];
+  for (let t = 0; t < n; t += 3) if (N.getY(t) > -0.5) quedan.push(t);
+  const ng = new THREE.BufferGeometry();
+  for (const [nombre, attr] of Object.entries(g.attributes)) {
+    const it = attr.itemSize, a = new attr.array.constructor(quedan.length * 3 * it);
+    quedan.forEach((t, j) => a.set(attr.array.subarray(t * it, (t + 3) * it), j * 3 * it));
+    ng.setAttribute(nombre, new THREE.BufferAttribute(a, it));
+  }
+  return ng;
+}
+function fundir(lista) {
+  const geos = lista.map(([g0, col]) => {
+    let g = g0.index ? g0.toNonIndexed() : g0;
+    if (g0.type === 'ExtrudeGeometry') g = sinFondo(g); // gradas, exedra: la base apoya en el piso
+    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+    if (col.isColor) _c.copy(col); else _c.set(col).convertSRGBToLinear();
+    const n = g.attributes.position.count, a = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { a[i * 3] = _c.r; a[i * 3 + 1] = _c.g; a[i * 3 + 2] = _c.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+    return g;
+  });
+  return new THREE.Mesh(mergeGeometries(geos), MAT_PLAZA);
 }
 
 // ------------------------------------------------------------------ armado
@@ -289,7 +324,7 @@ function anclas(mundo) {
 }
 // instancias agrupadas por ancla: items [x, y, ang, y0, escala?, color?]
 function instancias(ancla, items, geo, mat, sombra, sinAO) {
-  const por = new Map();
+  const por = new Map(), hechas = [];
   for (const it of items) { const c = ancla(it[0], it[1]); (por.get(c) || por.set(c, []).get(c)).push(it); }
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion();
   for (const [c, a] of por) {
@@ -303,9 +338,10 @@ function instancias(ancla, items, geo, mat, sombra, sinAO) {
     });
     im.computeBoundingSphere();
     im.castShadow = sombra; im.receiveShadow = true;
-    c.grupo.add(im); MALLAS.push(im);
+    c.grupo.add(im); MALLAS.push(im); hechas.push(im);
     if (sinAO) sinAO.push(im);
   }
+  return hechas;
 }
 
 export function plazas(mundo) {
@@ -317,7 +353,7 @@ export function plazas(mundo) {
   const de = (x, y) => {
     const c = ancla(x, y);
     let e = porChunk.get(c);
-    if (!e) { e = { piezas: [], planos: [], jets: [], azulejo: [], venecitas: [] }; porChunk.set(c, e); }
+    if (!e) { e = { piezas: [], planos: [], jets: [], azulejo: [], venecitas: [], sombra: [] }; porChunk.set(c, e); }
     return e;
   };
   const colocar = (fn, x, y, ang, y0 = SUELO - 0.05, ...args) => {
@@ -346,9 +382,16 @@ export function plazas(mundo) {
       e.azulejo.push(t, p, t2, p2);
       chorro(e.jets, f.x, f.y, 2.6, 0.07);
     } else if (f.k === 'mosaico') {
-      e.venecitas.push(...pretil(f.o, 2.0, 1));
       const t = new THREE.CylinderGeometry(1.2, 1.0, 0.7, 16); t.translate(f.x, SUELO + 0.35, -f.y);
-      e.venecitas.push(t);
+      if (mundo.calidad.detalle === 0) {
+        // celulares: las venecitas como franjas roja, blanca y azul en la malla de colores de la plaza
+        for (const [col, h, yc] of [['#b8202a', 0.3, SUELO + 0.05], ['#eeeeea', 0.18, SUELO + 0.29], ['#1d3f9a', 0.24, SUELO + 0.5]]) {
+          for (const g of pretil(f.o, 2.0, 1, h, yc)) e.planos.push([g, col]);
+        }
+        e.planos.push([t, '#2450b0']);
+      } else {
+        e.venecitas.push(...pretil(f.o, 2.0, 1), t);
+      }
       chorro(e.jets, f.x, f.y, 2.2, 0.08);
       for (let k = 0; k < 6; k++) { const a = (k / 6) * PI * 2; chorro(e.jets, f.x + Math.cos(a) * 2.3, f.y + Math.sin(a) * 2.3, 1.1, 0.05); }
     } else if (f.k === 'dante') {
@@ -380,48 +423,61 @@ export function plazas(mundo) {
     teatroAbierto(o);
   }
 
+  faroles(mundo, D.faroles, de);
+  bancosAzulejo(mundo, de);
+
   // materiales compartidos (una llamada por material y chunk)
   const mJet = new THREE.MeshStandardMaterial({ color: 0xeef6ff, emissive: 0x1a2630, transparent: true, opacity: 0.36, roughness: 0.08, depthWrite: false });
   const mAz = new THREE.MeshStandardMaterial({ map: TX.texAzulejoSevillano(), roughness: 0.22, metalness: 0.0 });
   const mVe = new THREE.MeshStandardMaterial({ map: TX.texVenecitasChile(), roughness: 0.3 });
+  const sombra = mundo.calidad.sombraArboles && mundo.luz && mundo.luz.castShadow; // en calidad baja (celulares) no proyectan
+  palmeras(mundo, ancla, sombra ? de : null);
+  const soloPos = (g) => { const n = new THREE.BufferGeometry(); n.setAttribute('position', (g.index ? g.toNonIndexed() : g).attributes.position); return n; };
+  const mSombra = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
   for (const [c, e] of porChunk) {
-    if (e.piezas.length) { const g = new THREE.Group(); juntar(g, [[e.piezas, MAT_COLOR, false]]); for (const m of [...g.children]) { c.grupo.add(m); MALLAS.push(m); } }
-    if (e.planos.length) {
-      const g = new THREE.Group();
-      juntar(g, [[e.planos, MAT_COLOR, false]]);
-      for (const m of [...g.children]) { m.castShadow = false; c.grupo.add(m); MALLAS.push(m); }
+    // lo que se ve no proyecta: la sombra de toda la plaza (monumentos, revestidos y palmeras) la dibuja una
+    // sola malla que ve solo la cámara de sombras (capa 1); lo visible va todo en una malla de colores
+    if (sombra) for (const [g] of e.piezas) e.sombra.push(soloPos(g));
+    const lista = e.piezas.concat(e.planos);
+    if (lista.length) {
+      const m = fundir(lista);
+      m.castShadow = false; m.receiveShadow = true; c.grupo.add(m); MALLAS.push(m);
     }
     for (const [geos, mat] of [[e.azulejo, mAz], [e.venecitas, mVe]]) {
       if (!geos.length) continue;
       const m = new THREE.Mesh(mergeGeometries(geos.map((g) => { const n = g.index ? g.toNonIndexed() : g; return n; })), mat);
-      m.castShadow = true; m.receiveShadow = true; c.grupo.add(m); MALLAS.push(m);
+      m.castShadow = false; m.receiveShadow = true; c.grupo.add(m); MALLAS.push(m);
+      if (sombra) e.sombra.push(soloPos(m.geometry));
     }
     if (e.jets.length) {
       const m = new THREE.Mesh(mergeGeometries(e.jets.map((g) => { const n = g.index ? g.toNonIndexed() : g; n.deleteAttribute('uv'); return n; })), mJet);
       m.renderOrder = 2; c.grupo.add(m); MALLAS.push(m);
     }
+    if (e.sombra.length) {
+      const m = new THREE.Mesh(mergeGeometries(e.sombra), mSombra);
+      m.layers.set(1); m.castShadow = true; m.receiveShadow = false; c.grupo.add(m); MALLAS.push(m);
+    }
   }
-
-  faroles(mundo, ancla, D.faroles);
-  palmeras(mundo, ancla);
-  bancosAzulejo(mundo, ancla, mAz);
 }
 
 // Farol colonial de fundición de las plazas: base, fuste estriado, capitel y farol de cuatro caras.
-function faroles(mundo, ancla, lista) {
+function faroles(mundo, lista, de) {
+  const liviano = mundo.calidad.detalle === 0;
   const p = [];
-  const uvEn = (g, u) => { const uv = g.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setXY(k, u, 0.5); return g.toNonIndexed(); };
-  // liviano (~60 triángulos): sin tapas ocultas ni piezas menores
-  const b = new THREE.CylinderGeometry(0.17, 0.25, 0.6, 6, 1, true); b.translate(0, 0.3, 0); p.push(b);
-  const f = new THREE.CylinderGeometry(0.06, 0.09, 2.95, 6, 1, true); f.translate(0, 2.07, 0); p.push(f);
-  const k = new THREE.CylinderGeometry(0.16, 0.06, 0.24, 6, 1, true); k.translate(0, 3.6, 0); p.push(k);
+  // liviano (~50 triángulos): sin tapas ocultas ni piezas menores
+  const b = new THREE.CylinderGeometry(0.17, 0.25, 0.6, liviano ? 4 : 6, 1, true); b.translate(0, 0.3, 0); p.push(b);
+  const f = new THREE.CylinderGeometry(0.06, 0.09, 2.95, liviano ? 4 : 6, 1, true); f.translate(0, 2.07, 0); p.push(f);
+  if (!liviano) { const k = new THREE.CylinderGeometry(0.16, 0.06, 0.24, 6, 1, true); k.translate(0, 3.6, 0); p.push(k); }
   const techo = new THREE.ConeGeometry(0.34, 0.34, 4, 1, true); techo.rotateY(PI / 4); techo.translate(0, 4.44, 0); p.push(techo);
+  const poste = mergeGeometries(p.map((g) => { g.deleteAttribute('uv'); return g.toNonIndexed(); }));
   const vidrio = new THREE.CylinderGeometry(0.25, 0.17, 0.56, 4); vidrio.rotateY(PI / 4); vidrio.translate(0, 4.0, 0);
-  const geo = mergeGeometries([...p.map((g) => uvEn(g, 0.25)), uvEn(vidrio, 0.75)]);
-  const dt = (a, b) => { const t = new THREE.DataTexture(new Uint8Array([...a, 255, ...b, 255]), 2, 1); t.magFilter = t.minFilter = THREE.NearestFilter; t.needsUpdate = true; return t; };
-  const mapa = dt([38, 40, 44], [255, 243, 220]); mapa.colorSpace = THREE.SRGBColorSpace;
-  const mat = new THREE.MeshStandardMaterial({ map: mapa, emissiveMap: dt([0, 0, 0], [255, 255, 255]), emissive: 0xffc878, emissiveIntensity: 1.1, roughness: 0.4, metalness: 0.5 });
-  instancias(ancla, lista.map(([x, y]) => [x, y, 0, SUELO - 0.02]), geo, mat, mundo.calidad.sombraArboles);
+  // vidrio: blanco cálido + brillo ámbar (lo que pasa de 1 lo emite MAT_PLAZA)
+  const luz = new THREE.Color(0xffc878).convertSRGBToLinear().multiplyScalar(1.1);
+  const cV = new THREE.Color(1 + luz.r, 1 + luz.g, 1 + luz.b);
+  for (const [x, y] of lista) {
+    const m = enSitio(x, y, SUELO - 0.02, 0), o = de(x, y).planos;
+    o.push([poste.clone().applyMatrix4(m), '#26282c'], [vidrio.clone().applyMatrix4(m), cV]);
+  }
 }
 
 // Palmeras (fénix y washingtonias) de las plazas: tronco escamado y corona de hojas arqueadas,
@@ -450,11 +506,11 @@ function geoPalmera(liviana) {
   tr.translate(0, H / 2, 0);
   partes.push(tr.toNonIndexed());
   // piña de la copa
-  const pi = new THREE.SphereGeometry(0.65, liviana ? 6 : 8, liviana ? 3 : 5); pi.scale(1, 0.8, 1); pi.translate(0, H + 0.1, 0);
+  const pi = new THREE.SphereGeometry(0.65, liviana ? 5 : 7, liviana ? 3 : 4); pi.scale(1, 0.8, 1); pi.translate(0, H + 0.1, 0);
   const pu = pi.attributes.uv; for (let k = 0; k < pu.count; k++) pu.setXY(k, 0.55 + pu.getX(k) * 0.4, pu.getY(k));
   partes.push(pi.toNonIndexed());
   // hojas: tiras arqueadas con quiebre en V a lo largo del raquis
-  const r = TX.rng(61), NS = liviana ? 3 : 5, nH = liviana ? 18 : 26;
+  const r = TX.rng(61), NS = liviana ? 2 : 4, nH = liviana ? 15 : 22;
   for (let h = 0; h < nH; h++) {
     const az = (h / nH) * PI * 2 + r() * 0.3;
     const capa = h % 3; // tres pisos: arriba erguidas, medio horizontales, abajo colgando
@@ -485,7 +541,7 @@ function geoPalmera(liviana) {
   }
   return mergeGeometries(partes);
 }
-function palmeras(mundo, ancla) {
+function palmeras(mundo, ancla, de) {
   const lista = mundo.mapa.trees.filter((t) => t[3] === 3);
   if (!lista.length) return;
   const geo = geoPalmera(mundo.calidad.detalle === 0); // en calidad baja (celulares), copa de menos hojas
@@ -495,12 +551,27 @@ function palmeras(mundo, ancla) {
     const e = 0.75 + r() * 0.5;
     return [t[0], t[1], r() * PI * 2, SUELO, [e, e * (0.8 + r() * 0.5), e], new THREE.Color().setHSL(0.2 + r() * 0.05, 0.25, 0.75 + r() * 0.2)];
   });
-  instancias(ancla, items, geo, mat, mundo.calidad.sombraArboles, mundo.sinAO);
+  instancias(ancla, items, geo, mat, false, mundo.sinAO);
+  if (de) {
+    // sombra: tronco y una estrella de hojas (~30 triángulos) en la malla de sombra de cada plaza
+    const est = new THREE.Shape();
+    for (let k = 0; k < 24; k++) { const a = (k / 24) * PI * 2, rr = k % 2 ? 1.6 : 4.6; k ? est.lineTo(Math.cos(a) * rr, Math.sin(a) * rr) : est.moveTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+    const cop = new THREE.ShapeGeometry(est); cop.rotateX(-PI / 2); cop.translate(0, 7.3, 0);
+    const tr = new THREE.CylinderGeometry(0.33, 0.45, 7.5, 5, 1, true); tr.translate(0, 3.75, 0);
+    const proxy = mergeGeometries([tr.toNonIndexed(), cop.toNonIndexed()]);
+    for (const a of ['normal', 'uv']) proxy.deleteAttribute(a);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion();
+    for (const it of items) {
+      q.setFromAxisAngle(ARRIBA, it[2]);
+      m4.compose(V(it[0], it[3], -it[1]), q, V(...it[4]));
+      de(it[0], it[1]).sombra.push(proxy.clone().applyMatrix4(m4));
+    }
+  }
 }
 
 // Bancos de Plaza España: banco de mampostería revestido en azulejos sevillanos
-function bancosAzulejo(mundo, ancla, mAz) {
-  const items = mundo.mapa.bancos.filter((b) => b[3] === 3).map(([x, y, ang]) => [x, y, ang, SUELO - 0.02]);
+function bancosAzulejo(mundo, de) {
+  const items = mundo.mapa.bancos.filter((b) => b[3] === 3);
   if (!items.length) return;
   const piezas = [];
   const pz = (w, h, d, x, y, z) => {
@@ -516,5 +587,7 @@ function bancosAzulejo(mundo, ancla, mAz) {
   pz(2.2, 0.42, 0.5, 0, 0, 0.02); pz(2.3, 0.08, 0.6, 0, 0.42, 0.02);
   pz(2.3, 0.62, 0.14, 0, 0.42, -0.26);
   for (const s of [-1, 1]) pz(0.14, 0.32, 0.6, s * 1.15, 0.5, 0.02);
-  instancias(ancla, items, mergeGeometries(piezas), mAz, mundo.calidad.sombraArboles);
+  const geo = mergeGeometries(piezas);
+  // horneados en la misma malla que el pretil de azulejos de la fuente (una llamada para toda la plaza)
+  for (const [x, y, ang] of items) de(x, y).azulejo.push(geo.clone().applyMatrix4(enSitio(x, y, SUELO - 0.02, ang)));
 }
