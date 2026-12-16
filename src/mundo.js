@@ -1050,21 +1050,24 @@ export class Escenario {
     this.instanciar(lista, g, mat, false);
   }
 
-  // ------------------------------------------------------------------ el escudo floral
+  // ------------------------------------------------------------------ el escudo
+  // Escudo lumínico de la Plaza Independencia: el escudo de Mendoza de pie sobre un pedestal, de ~16 m.
+  // El emblema se arma acostado (como un plano del mapa) y después se para; tiene frente y dorso.
   escudo() {
     const grupo = new THREE.Group();
+    const emb = new THREE.Group();
     const tCeleste = TX.texFlores(['#6fb6ff', '#8cc8ff', '#4f9ee8', '#b5dcff'], '#2a4519', 62);
     const tBlanco = TX.texFlores(['#ffffff', '#f4f4ee', '#e8e8f2', '#fffbe8'], '#2a4519', 63);
-    const tOro = TX.texFlores(['#ffd23f', '#ffb000', '#ffe27a', '#ff9f1c'], '#3a4a1a', 64);
-    const tRojo = TX.texFlores(['#e0262c', '#c4161c', '#ff4a4a'], '#3a2a1a', 65);
-    const tVerde = TX.texFlores(['#3d6b2a', '#2f5a20', '#4f7d34'], '#1f3514', 66);
-    for (const t of [tCeleste, tBlanco, tOro, tRojo, tVerde]) t.repeat.set(0.5, 0.5);
-    const mC = new THREE.MeshStandardMaterial({ map: tCeleste, roughness: 0.9 });
-    const mB = new THREE.MeshStandardMaterial({ map: tBlanco, roughness: 0.9 });
-    const mO = new THREE.MeshStandardMaterial({ map: tOro, roughness: 0.8 });
-    const mR = new THREE.MeshStandardMaterial({ map: tRojo, roughness: 0.8 });
-    const mV = new THREE.MeshStandardMaterial({ map: tVerde, roughness: 1 });
-    const mPiedra = new THREE.MeshStandardMaterial({ color: 0xeee4d0, roughness: 0.8 });
+    for (const t of [tCeleste, tBlanco]) t.repeat.set(0.5, 0.5);
+    // esmaltes y metal dorado (el escudo es una estructura de chapa pintada con lámparas)
+    const mC = new THREE.MeshStandardMaterial({ color: 0x2f86d6, roughness: 0.42, metalness: 0.05 });
+    const mB = new THREE.MeshStandardMaterial({ color: 0xf2f1ea, roughness: 0.3, metalness: 0.05 });
+    const mO = new THREE.MeshStandardMaterial({ color: 0xe0a83a, roughness: 0.3, metalness: 0.75 });
+    const mV = new THREE.MeshStandardMaterial({ color: 0x3f6a2c, roughness: 0.5, metalness: 0.3 });
+    const mPiedra = new THREE.MeshStandardMaterial({ color: 0xe9dfca, roughness: 0.55, metalness: 0.2 });
+    const mCantera = new THREE.MeshStandardMaterial({ color: 0xcdc3b0, roughness: 0.85 });
+    const mFlorC = new THREE.MeshStandardMaterial({ map: tCeleste, roughness: 0.9 });
+    const mFlorB = new THREE.MeshStandardMaterial({ map: tBlanco, roughness: 0.9 });
     const mPiel = new THREE.MeshStandardMaterial({ color: 0xe8c9a5, roughness: 0.7 });
     const RX = 6.2, RY = 7.8; // semiejes (x = este, y = norte)
     const elipse = (rx, ry, a0, a1, n = 48) => {
@@ -1079,7 +1082,7 @@ export class Escenario {
       aMundo(g, y0);
       const m = new THREE.Mesh(g, [mat, mPiedra]);
       m.receiveShadow = true; m.castShadow = true;
-      grupo.add(m);
+      emb.add(m);
       return m;
     };
     // borde de piedra
@@ -1089,6 +1092,19 @@ export class Escenario {
     // mitad superior (norte) celeste, inferior blanca
     lecho(elipse(RX, RY, 0, PI, 48), mC, 0.35);
     lecho(elipse(RX, RY, PI, PI * 2, 48), mB, 0.35);
+    // lámparas del contorno (de noche lo iluminan; con el bloom brillan)
+    {
+      const n = 64;
+      const im = new THREE.InstancedMesh(new THREE.SphereGeometry(0.16, 8, 6),
+        new THREE.MeshStandardMaterial({ color: 0xfff1d0, emissive: 0xffc878, emissiveIntensity: 2.4, roughness: 0.3 }), n);
+      const m4 = new THREE.Matrix4();
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * PI * 2;
+        m4.makeTranslation(Math.cos(a) * (RX + 0.3), 0.66, -Math.sin(a) * (RY + 0.3));
+        im.setMatrixAt(i, m4);
+      }
+      emb.add(im);
+    }
     // sol naciente
     const sol = new THREE.Shape();
     const SY = RY + 1.4;
@@ -1104,21 +1120,52 @@ export class Escenario {
     const gd = new THREE.ExtrudeGeometry(disco, { depth: 0.55, bevelEnabled: false });
     gd.translate(0, SY, 0);
     aMundo(gd, 0.2);
-    grupo.add(new THREE.Mesh(gd, [mO, mPiedra]));
+    emb.add(new THREE.Mesh(gd, [mO, mPiedra]));
     // laureles
     for (const lado of [-1, 1]) {
       const s = new THREE.Shape();
       const pts = [];
       for (let i = 0; i <= 24; i++) {
         const a = -PI / 2 + (i / 24) * (PI * 0.92);
-        pts.push(new THREE.Vector2(lado * Math.cos(a) * (RX + 1.6), Math.sin(a) * (RY + 1.6)));
+        pts.push(new THREE.Vector2(lado * Math.cos(a) * (RX + 1.35), Math.sin(a) * (RY + 1.35)));
       }
       for (let i = 24; i >= 0; i--) {
         const a = -PI / 2 + (i / 24) * (PI * 0.92);
-        pts.push(new THREE.Vector2(lado * Math.cos(a) * (RX + 0.9), Math.sin(a) * (RY + 0.9)));
+        pts.push(new THREE.Vector2(lado * Math.cos(a) * (RX + 1.1), Math.sin(a) * (RY + 1.1)));
       }
       s.setFromPoints(pts);
-      lecho(s, mV, 0.7);
+      lecho(s, mV, 0.6);
+    }
+    // hojas de laurel de a pares a lo largo de cada rama
+    {
+      const N = 22, hojas = [];
+      for (const lado of [-1, 1]) {
+        for (let i = 0; i < N; i++) {
+          const a = -PI / 2 + ((i + 0.5) / N) * (PI * 0.9);
+          const ca = Math.cos(a), sa = Math.sin(a);
+          // tangente de la rama (hacia la punta) en el plano del dibujo
+          const tx = -lado * sa * (RX + 1.2), ty = ca * (RY + 1.2);
+          const ang = Math.atan2(ty, tx);
+          for (const k of [-1, 1]) {
+            const r = 1.2 + k * 0.42;
+            hojas.push([lado * ca * (RX + r), sa * (RY + r), ang + k * lado * 0.55, 1 - i / (N * 2.4)]);
+          }
+        }
+      }
+      const g = new THREE.SphereGeometry(1, 8, 6);
+      g.scale(0.62, 0.14, 0.24); // hoja lanceolada: larga en x, chata en el relieve
+      const im = new THREE.InstancedMesh(g, new THREE.MeshStandardMaterial({ color: 0x4d7f34, roughness: 0.5, metalness: 0.3 }), hojas.length);
+      const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+      hojas.forEach(([x, y, ang, t], i) => {
+        // el dibujo (x, y) pasa a (x, alto, -y): girar en torno al eje vertical local
+        e.set(0, ang, 0.18);
+        q.setFromEuler(e);
+        v.set(x, 0.86, -y);
+        sc.setScalar(0.75 + 0.35 * t);
+        im.setMatrixAt(i, m4.compose(v, q, sc));
+      });
+      im.castShadow = true;
+      emb.add(im);
     }
     // cornucopias (cuernos de la abundancia)
     for (const lado of [-1, 1]) {
@@ -1140,40 +1187,105 @@ export class Escenario {
       g.computeVertexNormals();
       const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xd9a23a, roughness: 0.35, metalness: 0.6 }));
       m.castShadow = true;
-      grupo.add(m);
+      emb.add(m);
     }
     // manos estrechadas y pica con gorro frigio
     for (const lado of [-1, 1]) {
-      const brazo = new THREE.CapsuleGeometry(0.42, 3.4, 6, 12);
-      brazo.rotateZ(PI / 2);
-      brazo.translate(lado * 2.2, 0.85, -0.6);
-      const m = new THREE.Mesh(brazo, mPiel); m.castShadow = true; grupo.add(m);
-      const puno = new THREE.SphereGeometry(0.62, 14, 10);
-      puno.scale(1, 0.8, 1.1);
-      puno.translate(lado * 0.3, 0.9, -0.6);
-      const mp = new THREE.Mesh(puno, mPiel); mp.castShadow = true; grupo.add(mp);
+      // antebrazo que se afina hacia la muñeca, manga con puño blanco y mano cerrada
+      const brazo = new THREE.CylinderGeometry(0.36, 0.5, 3.0, 14);
+      brazo.rotateZ(lado * PI / 2); // la punta fina hacia la muñeca
+      brazo.translate(lado * 2.55, 0.85, -0.6);
+      const m = new THREE.Mesh(brazo, mPiel); m.castShadow = true; emb.add(m);
+      const manga = new THREE.CylinderGeometry(0.62, 0.66, 1.0, 14);
+      manga.rotateZ(PI / 2);
+      manga.translate(lado * 4.4, 0.85, -0.6);
+      const mm = new THREE.Mesh(manga, mC); mm.castShadow = true; emb.add(mm);
+      const puno = new THREE.CylinderGeometry(0.68, 0.68, 0.28, 14);
+      puno.rotateZ(PI / 2);
+      puno.translate(lado * 3.85, 0.85, -0.6);
+      emb.add(new THREE.Mesh(puno, mB));
+      const mano = new THREE.SphereGeometry(0.58, 14, 10);
+      mano.scale(1.05, 0.85, 1.15);
+      mano.translate(lado * 0.42, 0.95, -0.6 - lado * 0.12);
+      const mp = new THREE.Mesh(mano, mPiel); mp.castShadow = true; emb.add(mp);
+      // pulgar sobre el dorso de la otra mano
+      const pulgar = new THREE.CapsuleGeometry(0.15, 0.45, 4, 8);
+      pulgar.rotateZ(PI / 2);
+      pulgar.translate(-lado * 0.25, 1.4, -0.6 - lado * 0.3);
+      emb.add(new THREE.Mesh(pulgar, mPiel));
     }
     const pica = new THREE.CylinderGeometry(0.09, 0.09, 12.5, 8);
     pica.rotateX(PI / 2);
     pica.translate(0, 1.0, -0.4);
-    grupo.add(new THREE.Mesh(pica, new THREE.MeshStandardMaterial({ color: 0x6b4b2a, roughness: 0.6 })));
+    emb.add(new THREE.Mesh(pica, new THREE.MeshStandardMaterial({ color: 0x6b4b2a, roughness: 0.6 })));
     const gorro = new THREE.SphereGeometry(0.9, 16, 12);
     gorro.scale(1, 0.75, 1.2);
     gorro.translate(0, 1.2, -6.8);
-    const mg = new THREE.Mesh(gorro, new THREE.MeshStandardMaterial({ map: tRojo, color: 0xff6666, roughness: 0.7 }));
+    const mg = new THREE.Mesh(gorro, new THREE.MeshStandardMaterial({ color: 0xc41f28, roughness: 0.45 }));
     mg.castShadow = true;
-    grupo.add(mg);
+    emb.add(mg);
     const punta = new THREE.ConeGeometry(0.5, 1.2, 12);
     punta.rotateX(-PI / 2.6);
     punta.translate(0, 1.5, -7.6);
-    grupo.add(new THREE.Mesh(punta, mg.material));
+    emb.add(new THREE.Mesh(punta, mg.material));
     // cinta celeste y blanca
     for (const [k, c] of [[0, 0x8cc8ff], [1, 0xffffff]]) {
       const cinta = new THREE.TorusGeometry(1.2 + k * 0.25, 0.12, 6, 24, PI);
       cinta.rotateX(PI / 2);
       cinta.translate(0, 0.75, RY + 0.5);
-      grupo.add(new THREE.Mesh(cinta, new THREE.MeshStandardMaterial({ color: c, roughness: 0.6 })));
+      emb.add(new THREE.Mesh(cinta, new THREE.MeshStandardMaterial({ color: c, roughness: 0.6 })));
     }
+
+    // parar el emblema: el norte del dibujo (el sol) queda arriba y el relieve mira al frente
+    const E = 0.65; // ~16 m de alto con el pedestal, como el escudo lumínico real
+    emb.rotation.x = PI / 2;
+    emb.scale.setScalar(E);
+    const frente = new THREE.Group();
+    frente.add(emb);
+    const dorso = frente.clone();
+    dorso.rotation.y = PI;
+    const monumento = new THREE.Group();
+    monumento.add(frente, dorso);
+    // chapa de fondo entre el frente y el dorso
+    {
+      const g = new THREE.ExtrudeGeometry(elipse(RX + 0.6, RY + 0.6, 0, PI * 2, 64), { depth: 0.4, bevelEnabled: false, curveSegments: 24 });
+      g.translate(0, 0, -0.2);
+      const m = new THREE.Mesh(g, mPiedra);
+      m.scale.setScalar(E);
+      m.castShadow = true;
+      monumento.add(m);
+    }
+    // pedestal de dos escalones
+    const PH = 1.5;
+    for (const [w, h, d, y] of [[10.5, 0.75, 4.4, 0], [8.4, 0.75, 3.0, 0.75]]) {
+      const g = new THREE.BoxGeometry(w, h, d);
+      g.translate(0, y + h / 2, 0);
+      const m = new THREE.Mesh(g, mCantera);
+      m.castShadow = true; m.receiveShadow = true;
+      monumento.add(m);
+    }
+    const alto = (RY + 1.6) * E + PH;
+    frente.position.y = dorso.position.y = alto;
+    monumento.children[2].position.y = alto;
+    monumento.position.y = 0.2;
+    monumento.rotation.y = PI / 2; // de frente a la peatonal Sarmiento (este) y de dorso al oeste
+    grupo.add(monumento);
+    // cantero de flores celestes y blancas alrededor del pedestal
+    const R = 7.6;
+    const cordon = elipse(R + 0.4, R + 0.4, 0, PI * 2, 64);
+    cordon.holes.push(new THREE.Path(elipse(R, R, 0, PI * 2, 64).getPoints().reverse()));
+    const lechoG = (shape, mat, h) => {
+      const g = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false, curveSegments: 24 });
+      aMundo(g, 0.2);
+      const m = new THREE.Mesh(g, [mat, mCantera]);
+      m.receiveShadow = true;
+      grupo.add(m);
+    };
+    lechoG(cordon, mCantera, 0.35);
+    lechoG(elipse(R, R, 0, PI, 48), mFlorC, 0.25);
+    lechoG(elipse(R, R, PI, PI * 2, 48), mFlorB, 0.25);
+    // el pedestal no se atraviesa
+    this.m2.agregarBajo(0, 0, 0, 2.3, 5.3, 3);
 
     // haz de luz para guiarte desde lejos
     const haz = new THREE.Mesh(
