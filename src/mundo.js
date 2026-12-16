@@ -6,6 +6,7 @@ import * as PBR from './texpbr.js';
 import { FACHADA_COMUN, fachadaFrag } from './fachada.js';
 import * as DET from './detalles.js';
 import { T } from './colision.js';
+import * as EMB from './emblematicos.js';
 
 const CH = 160; // tamaño de chunk (m)
 const PI = Math.PI;
@@ -579,7 +580,10 @@ export class Escenario {
       const pts = [];
       for (let i = 0; i < l.p.length; i += 2) pts.push([l.p[i], l.p[i + 1]]);
       const seed = Math.floor(r() * 997) + 1;
-      if (l.f === 0) {
+      // manzana del Park Hyatt: el frente sobre Chile lo arma el hotel; el lote del fondo es patio
+      const clase = EMB.claseLoteManzanaHyatt(pts);
+      if (clase === 'hotel') continue;
+      if (l.f === 0 || clase === 'fondo') {
         lote(pts, 3.2, -2, PALETA.interior[(r() * 2) | 0], seed, null);
         continue;
       }
@@ -601,6 +605,7 @@ export class Escenario {
     }
 
     // Edificios emblemáticos frente a la plaza
+    EMB.plazaHotel(this);
     for (const lm of this.mapa.landmarks) {
       const pts = [];
       for (let i = 0; i < lm.p.length; i += 2) pts.push([lm.p[i], lm.p[i + 1]]);
@@ -610,8 +615,7 @@ export class Escenario {
         this.legislatura(pts);
         continue;
       }
-      lote(pts, 15, 6, '#efe4cc', 11, null);
-      this.columnas(pts, 15);
+      if (lm.k === 'teatro') EMB.teatroIndependencia(this, pts);
     }
 
     for (const [c, b] of porChunk) {
@@ -626,62 +630,6 @@ export class Escenario {
       m.castShadow = true; m.receiveShadow = true;
       c.grupo.add(m);
     }
-  }
-
-  // Pórtico de columnas en la fachada que mira a la plaza
-  columnas(pts, h) {
-    // lado más cercano al escudo
-    let mejor = null, dmin = Infinity;
-    for (let i = 0; i < pts.length; i++) {
-      const p = pts[i], q = pts[(i + 1) % pts.length];
-      const L = Math.hypot(q[0] - p[0], q[1] - p[1]);
-      if (L < 8) continue;
-      const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
-      const d = Math.hypot(mx - 80, my + 30);
-      if (d < dmin) { dmin = d; mejor = [p, q, L]; }
-    }
-    if (!mejor) return;
-    const [p, q, L] = mejor;
-    const ux = (q[0] - p[0]) / L, uy = (q[1] - p[1]) / L;
-    let nx = uy, ny = -ux;
-    // la normal debe apuntar hacia la plaza
-    const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
-    if ((80 - mx) * nx + (-30 - my) * ny < 0) { nx = -nx; ny = -ny; }
-    const mat = new THREE.MeshStandardMaterial({ color: 0xf4ecd8, roughness: 0.7 });
-    const geos = [];
-    const n = 6, ancho = Math.min(L * 0.7, 20);
-    for (let k = 0; k < n; k++) {
-      const t = L / 2 - ancho / 2 + (k * ancho) / (n - 1);
-      const cx = p[0] + ux * t + nx * 2.2, cy = p[1] + uy * t + ny * 2.2;
-      const g = new THREE.CylinderGeometry(0.42, 0.5, h * 0.62, 14);
-      g.translate(cx, 0.2 + h * 0.31, -cy);
-      geos.push(g);
-    }
-    // frontón y entablamento
-    const ent = new THREE.BoxGeometry(ancho + 2, 1.4, 4.8);
-    ent.rotateY(Math.atan2(uy, ux));
-    const ex = p[0] + ux * (L / 2) + nx * 1.6, ey = p[1] + uy * (L / 2) + ny * 1.6;
-    ent.translate(ex, 0.2 + h * 0.62 + 0.7, -ey);
-    geos.push(ent);
-    const fr = new THREE.BufferGeometry();
-    const ha = (ancho + 2) / 2, top = 0.2 + h * 0.62 + 1.4, alto = 3.2;
-    const P1 = [ex - ux * ha + nx * 2.4, top, -(ey - uy * ha + ny * 2.4)];
-    const P2 = [ex + ux * ha + nx * 2.4, top, -(ey + uy * ha + ny * 2.4)];
-    const P3 = [ex + nx * 2.4, top + alto, -(ey + ny * 2.4)];
-    fr.setAttribute('position', new THREE.Float32BufferAttribute([...P1, ...P2, ...P3, ...P1, ...P3, ...P2], 3));
-    fr.computeVertexNormals();
-    geos.push(fr);
-    const escal = new THREE.BoxGeometry(ancho + 3, 0.6, 3);
-    escal.rotateY(Math.atan2(uy, ux));
-    escal.translate(ex + nx * 3.2, 0.3, -(ey + ny * 3.2));
-    geos.push(escal);
-    const g = mergeGeometries(geos.map((x) => (x.index ? x.toNonIndexed() : x)).map((x) => { x.deleteAttribute('uv'); return x; }));
-    const m = new THREE.Mesh(g, mat);
-    m.castShadow = true; m.receiveShadow = true;
-    this.chunk(ex, ey).grupo.add(m);
-    // colisión de las columnas y escalinata
-    const ang = Math.atan2(uy, ux);
-    this.m2.agregarBajo(ex + nx * 3.2, ey + ny * 3.2, ang, (ancho + 3) / 2, 1.5, 0.6);
   }
 
   // Legislatura de Mendoza (esquina de Peatonal Sarmiento y Patricias Mendocinas), como se la ve hoy:

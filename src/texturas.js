@@ -582,3 +582,144 @@ export function texLegislatura() {
   for (const t of [color, alto, rug]) t.wrapT = THREE.ClampToEdgeWrapping;
   return { color, alto, rug, bow };
 }
+
+// Pintor de módulos de fachada clásica: dibuja en metros sobre tres lienzos a la vez
+// (color, relieve para bumpMap y rugosidad en el canal verde).
+function pintorFachada(W, H, BW, BH, semilla) {
+  const kx = W / BW, ky = H / BH;
+  const X = (m) => m * kx, Y = (m) => (BH - m) * ky;
+  const [cC, xc] = lienzo(W, H), [cA, xa] = lienzo(W, H), [cR, xr] = lienzo(W, H);
+  const r = rng(semilla);
+  const rect = (x0, y0, x1, y1, col, alt, rug) => {
+    const px = X(x0), py = Y(y1), pw = X(x1) - X(x0), ph = Y(y0) - Y(y1);
+    if (col) { xc.fillStyle = col; xc.fillRect(px, py, pw, ph); }
+    if (alt != null) { xa.fillStyle = `rgb(${alt},${alt},${alt})`; xa.fillRect(px, py, pw, ph); }
+    if (rug != null) { xr.fillStyle = `rgb(0,${rug},0)`; xr.fillRect(px, py, pw, ph); }
+  };
+  // sombra difusa bajo una moldura (y = borde inferior de la moldura, h = largo de la sombra en m)
+  const sombra = (x0, x1, y, h, a = 0.4) => {
+    const g = xc.createLinearGradient(0, Y(y), 0, Y(y - h));
+    g.addColorStop(0, `rgba(45,40,34,${a})`); g.addColorStop(1, 'rgba(45,40,34,0)');
+    xc.fillStyle = g; xc.fillRect(X(x0), Y(y), X(x1) - X(x0), h * ky);
+  };
+  // ventana de vidrio repartido con carpintería, marco de piedra opcional
+  const ventana = (x0, x1, y0, y1, { cols = 2, filas = 3, travesano = 0.78, marco = '#ffffff', piedra = null, madera = false } = {}) => {
+    if (piedra) rect(x0 - 0.18, y0 - 0.1, x1 + 0.18, y1 + 0.16, piedra, 205, 200);
+    rect(x0, y0, x1, y1, '#3a3935', 40, 120);
+    const g = xc.createLinearGradient(0, Y(y1), 0, Y(y0));
+    g.addColorStop(0, '#7d8e9c'); g.addColorStop(0.4, '#33404b'); g.addColorStop(1, '#1b2127');
+    xc.fillStyle = g; xc.fillRect(X(x0), Y(y1), X(x1) - X(x0), Y(y0) - Y(y1));
+    xr.fillStyle = 'rgb(0,28,0)'; xr.fillRect(X(x0), Y(y1), X(x1) - X(x0), Y(y0) - Y(y1));
+    // reflejos suaves
+    xc.globalAlpha = 0.12; xc.fillStyle = '#dfe8ef';
+    xc.beginPath(); xc.moveTo(X(x0), Y(y0 + (y1 - y0) * 0.3)); xc.lineTo(X(x0 + (x1 - x0) * 0.5), Y(y1)); xc.lineTo(X(x0 + (x1 - x0) * 0.75), Y(y1)); xc.lineTo(X(x0), Y(y0 + (y1 - y0) * 0.05)); xc.fill();
+    xc.globalAlpha = 1;
+    const c = madera ? '#4a3626' : marco, t = 0.045;
+    const yt = y0 + (y1 - y0) * travesano;
+    rect(x0, y0, x0 + 0.07, y1, c, 75, 150); rect(x1 - 0.07, y0, x1, y1, c, 75, 150);
+    rect(x0, y0, x1, y0 + 0.08, c, 75, 150); rect(x0, y1 - 0.07, x1, y1, c, 75, 150);
+    rect(x0, yt - t, x1, yt + t, c, 75, 150);
+    for (let i = 1; i < cols; i++) { const xx = x0 + ((x1 - x0) * i) / cols; rect(xx - t, y0, xx + t, y1, c, 75, 150); }
+    for (let j = 1; j < filas; j++) { const yy = y0 + ((yt - y0) * j) / filas; rect(x0, yy - t * 0.7, x1, yy + t * 0.7, c, 75, 150); }
+    sombra(x0, x1, y1 - 0.07, 0.22, 0.45);
+  };
+  // tablero rehundido (paños bajo las ventanas)
+  const tablero = (x0, x1, y0, y1, base) => {
+    rect(x0, y0, x1, y1, base, 120, null);
+    xc.strokeStyle = 'rgba(60,55,48,0.35)'; xc.lineWidth = 1.5;
+    xc.strokeRect(X(x0) + 1, Y(y1) + 1, X(x1) - X(x0) - 2, Y(y0) - Y(y1) - 2);
+    xc.strokeStyle = 'rgba(255,255,255,0.35)';
+    xc.strokeRect(X(x0) + 3, Y(y1) + 3, X(x1) - X(x0) - 6, Y(y0) - Y(y1) - 6);
+  };
+  const fin = (aniso = 8) => {
+    const color = tex(cC, { aniso });
+    const alto = tex(cA, { srgb: false, aniso: 4 });
+    const rug = tex(cR, { srgb: false, aniso: 4 });
+    for (const t of [color, alto, rug]) t.wrapT = THREE.ClampToEdgeWrapping;
+    return { color, alto, rug };
+  };
+  return { W, H, X, Y, kx, ky, xc, xa, xr, r, rect, sombra, ventana, tablero, fin };
+}
+
+// Plaza Hotel (hoy Park Hyatt) sobre calle Chile: fachada blanca académica francesa de 1922.
+// Módulo de 3,8 m x 12 m: pilastras con tablero, ventanas altas de vidrio repartido con
+// guardapolvos sobre ménsulas, imposta, arquitrabe y friso; arriba va la balaustrada (geometría).
+export function texPlazaHotel() {
+  const P = pintorFachada(256, 768, 3.8, 12, 1922);
+  const { rect, sombra, ventana, tablero, xc } = P;
+  const BLANCO = '#ebe9e4', CLARO = '#f5f4f0';
+  rect(0, 0, 3.8, 12, BLANCO, 150, 215);
+  ruido(xc, P.W, P.H, 1800, ['#e2e0da', '#f2f1ed', '#dcdad4'], 1, 3, 0.18, P.r);
+  // pilastras en los bordes del módulo
+  for (const [a, b] of [[0, 0.4], [3.4, 3.8]]) {
+    rect(a, 0.6, b, 9.9, CLARO, 185, null);
+    tablero(a + 0.08, b - 0.08, 1.4, 9.2, '#efede9');
+    sombra(a, b, 0.6, 0.0);
+  }
+  rect(0, 0, 3.8, 0.6, '#d6d4ce', 175, 170);
+  // planta baja
+  tablero(1.2, 2.6, 0.75, 1.4, '#e6e4df');
+  rect(1.0, 1.45, 2.8, 1.6, CLARO, 220, 200);
+  ventana(1.18, 2.62, 1.6, 4.7, { cols: 2, filas: 3, piedra: CLARO });
+  rect(0.95, 4.9, 2.85, 5.12, CLARO, 235, 200); sombra(0.95, 2.85, 4.9, 0.18);
+  for (const x of [0.98, 2.67]) rect(x, 4.6, x + 0.15, 4.9, '#f1efea', 220, 200);
+  // imposta
+  rect(0, 5.5, 3.8, 5.85, CLARO, 235, 200); sombra(0, 3.8, 5.5, 0.25);
+  // planta alta
+  tablero(1.25, 2.55, 5.95, 6.3, '#e6e4df');
+  rect(1.05, 6.32, 2.75, 6.45, CLARO, 220, 200);
+  ventana(1.22, 2.58, 6.45, 9.15, { cols: 2, filas: 2, piedra: CLARO });
+  rect(1.0, 9.3, 2.8, 9.52, CLARO, 235, 200); sombra(1.0, 2.8, 9.3, 0.16);
+  // arquitrabe, friso y cornisa
+  rect(0, 9.9, 3.8, 10.3, '#f1f0ec', 200, 205); sombra(0, 3.8, 9.9, 0.15, 0.25);
+  rect(0, 10.3, 3.8, 10.95, BLANCO, 170, 215);
+  rect(0, 10.95, 3.8, 11.4, CLARO, 250, 200); sombra(0, 3.8, 10.95, 0.35, 0.5);
+  rect(0, 11.4, 3.8, 12, '#e4e2dc', 160, 215);
+  return P.fin();
+}
+
+// Teatro Independencia: piedra rosada con almohadillado horizontal, zócalo de granito gris verdoso,
+// vidrieras abajo y ventanales altos con ménsulas. Módulo de 3,6 m x 15 m.
+export function texTeatroIndependencia() {
+  const P = pintorFachada(256, 1024, 3.6, 15, 1925);
+  const { rect, sombra, ventana, xc, xa } = P;
+  const PIEDRA = '#d0b8a6';
+  rect(0, 0, 3.6, 15, PIEDRA, 150, 220);
+  ruido(xc, P.W, P.H, 2400, ['#c6ad9b', '#d9c3b2', '#bfa593', '#d4bcaa'], 1, 3, 0.25, P.r);
+  // almohadillado: buñas horizontales cada 0,6 m
+  for (let y = 1.5; y < 13; y += 0.6) {
+    xc.fillStyle = 'rgba(70,55,45,0.45)'; xc.fillRect(0, P.Y(y) - 1.5, P.W, 2.5);
+    xc.fillStyle = 'rgba(255,245,235,0.25)'; xc.fillRect(0, P.Y(y) + 1, P.W, 1);
+    xa.fillStyle = 'rgb(95,95,95)'; xa.fillRect(0, P.Y(y) - 1.5, P.W, 2.5);
+  }
+  // zócalo de granito
+  rect(0, 0, 3.6, 0.9, '#7f8985', 175, 130);
+  ruido(xc, P.W, P.H, 500, ['#6c7672', '#909a96'], 1, 2, 0.5, P.r);
+  rect(0, 0.9, 3.6, 1.05, '#d8c8ba', 215, 200);
+  // vidriera de planta baja con marco de madera oscura
+  ventana(1.05, 2.55, 1.15, 3.7, { cols: 1, filas: 1, travesano: 0.85, madera: true });
+  rect(0.9, 3.75, 2.7, 3.95, '#d6c6b7', 225, 200); sombra(0.9, 2.7, 3.75, 0.15);
+  // ventanal alto con alféizar sobre ménsulas y guardapolvo
+  rect(0.95, 8.25, 2.65, 8.45, '#d9c9bb', 225, 200);
+  for (const x of [1.0, 2.45]) rect(x, 7.8, x + 0.15, 8.25, '#d4c4b5', 215, 200);
+  ventana(1.12, 2.48, 8.45, 11.0, { cols: 2, filas: 2, piedra: '#d6c6b8' });
+  rect(0.95, 11.25, 2.65, 11.5, '#dacbbd', 235, 200); sombra(0.95, 2.65, 11.25, 0.18);
+  // cornisa y parapeto
+  rect(0, 13.0, 3.6, 13.6, '#d2c1b2', 190, 210);
+  rect(0, 13.6, 3.6, 14.1, '#dccdbf', 250, 200); sombra(0, 3.6, 13.6, 0.35, 0.5);
+  rect(0, 14.1, 3.6, 15, '#c6b4a4', 160, 220);
+  return P.fin();
+}
+
+// Inscripción tallada en un friso (texto oscuro con sombra de bajorrelieve)
+export function texInscripcion(texto, fondo, ancho = 1024, alto = 96) {
+  const [c, x] = lienzo(ancho, alto);
+  x.fillStyle = fondo; x.fillRect(0, 0, ancho, alto);
+  x.font = `600 ${Math.round(alto * 0.62)}px Georgia, 'Times New Roman', serif`;
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  const sp = Math.round(alto * 0.14);
+  x.letterSpacing = `${sp}px`;
+  x.fillStyle = 'rgba(255,255,255,0.45)'; x.fillText(texto, ancho / 2 + 2, alto / 2 + 3);
+  x.fillStyle = 'rgba(60,50,40,0.7)'; x.fillText(texto, ancho / 2, alto / 2);
+  return tex(c, { repeat: false, aniso: 8 });
+}
