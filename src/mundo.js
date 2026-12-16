@@ -583,8 +583,8 @@ export class Escenario {
       for (let i = 0; i < l.p.length; i += 2) pts.push([l.p[i], l.p[i + 1]]);
       const seed = Math.floor(r() * 997) + 1;
       // manzana del Park Hyatt: el frente sobre Chile lo arma el hotel; el lote del fondo es patio
-      const clase = EMB.claseLoteManzanaHyatt(pts);
-      if (clase === 'hotel') continue;
+      const clase = EMB.claseLoteEmblematico(pts);
+      if (clase === 'hotel' || clase === 'banco') continue;
       if (l.f === 0 || clase === 'fondo') {
         lote(pts, 3.2, -2, PALETA.interior[(r() * 2) | 0], seed, null);
         continue;
@@ -608,6 +608,7 @@ export class Escenario {
 
     // Edificios emblemáticos frente a la plaza
     EMB.plazaHotel(this);
+    EMB.bancoNacion(this);
     for (const lm of this.mapa.landmarks) {
       const pts = [];
       for (let i = 0; i < lm.p.length; i += 2) pts.push([lm.p[i], lm.p[i + 1]]);
@@ -1075,6 +1076,7 @@ export class Escenario {
         dmin = d; mejor = { qx, qy, nx, ny, ux: dx / L, uy: dy / L };
       }
       if (!mejor) continue;
+      if (EMB.dentroBancoNacion(mejor.qx - mejor.nx, mejor.qy - mejor.ny)) continue;
       if (usados.some(([ux, uy]) => Math.hypot(ux - mejor.qx, uy - mejor.qy) < 4.5)) continue;
       usados.push([mejor.qx, mejor.qy]);
       const [u0, v0, du, dv] = uv[cat];

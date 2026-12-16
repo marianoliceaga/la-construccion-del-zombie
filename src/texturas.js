@@ -723,3 +723,78 @@ export function texInscripcion(texto, fondo, ancho = 1024, alto = 96) {
   x.fillStyle = 'rgba(60,50,40,0.7)'; x.fillText(texto, ancho / 2, alto / 2);
   return tex(c, { repeat: false, aniso: 8 });
 }
+
+// Banco de la Nación, sucursal Mendoza (Necochea y 9 de Julio): piedra gris clara sobre un alto
+// zócalo de granito rojo oscuro. Módulo de 4 m x 13,2 m: ventanal en arco de medio punto con reja
+// baja y clave, arquitrabe y friso lisos, y ático macizo con un tablero rehundido. Las columnas
+// adosadas que separan los módulos, la cornisa con dentículos y las balaustradas van en geometría.
+export function texBancoNacion() {
+  const PI = Math.PI;
+  const P = pintorFachada(256, 1024, 4.0, 13.2, 1941);
+  const { rect, sombra, xc, xa, xr, X, Y, kx, ky } = P;
+  const PIEDRA = '#cfccc4';
+  rect(0, 0, 4.0, 13.2, PIEDRA, 150, 215);
+  ruido(xc, P.W, P.H, 2600, ['#c6c3bb', '#d8d5ce', '#bfbcb4', '#d3d0c8'], 1, 3, 0.22, P.r);
+  // sillería fina: hiladas cada 0,55 m y juntas verticales alternadas
+  for (let y = 1.6, k = 0; y < 10; y += 0.55, k++) {
+    xc.fillStyle = 'rgba(80,78,72,0.32)'; xc.fillRect(0, Y(y) - 1, P.W, 1.6);
+    xa.fillStyle = 'rgb(118,118,118)'; xa.fillRect(0, Y(y) - 1, P.W, 1.6);
+    for (let x = (k % 2) * 0.6; x < 4; x += 1.2) { xc.fillRect(X(x), Y(y + 0.55), 1.2, 0.55 * ky); }
+  }
+  // franjas de las columnas adosadas (un poco más claras, sin juntas)
+  for (const [a, b] of [[0, 0.55], [3.45, 4.0]]) rect(a, 1.6, b, 10.0, '#d6d3cc', 165, 205);
+  // zócalo de granito rojo pulido con juntas
+  rect(0, 0, 4.0, 1.6, '#764a40', 175, 70);
+  const r = P.r;
+  for (let i = 0; i < 700; i++) {
+    xc.fillStyle = ['#5e3a33', '#8a5a4e', '#4f302a', '#9a6a5c'][(r() * 4) | 0];
+    xc.globalAlpha = 0.5; xc.fillRect(r() * P.W, Y(r() * 1.6), 1 + r() * 2, 1 + r() * 2);
+  }
+  xc.globalAlpha = 1;
+  xc.fillStyle = 'rgba(30,18,15,0.6)'; xc.fillRect(0, Y(0.8) - 1, P.W, 1.5); xc.fillRect(X(2.0) - 0.5, Y(1.6), 1.5, 1.6 * ky);
+  rect(0, 1.5, 4.0, 1.62, '#84574c', 200, 60); sombra(0, 4, 1.5, 0.1, 0.3);
+  // ventanal en arco: antepecho, vano con carpintería oscura, reja baja y clave
+  const x0 = 1.0, x1 = 3.0, yA = 2.15, yR = 7.7, rad = (x1 - x0) / 2, xm = (x0 + x1) / 2;
+  rect(x0 - 0.2, 1.95, x1 + 0.2, 2.15, '#dbd8d1', 215, 200); sombra(x0 - 0.2, x1 + 0.2, 1.95, 0.15);
+  // moldura del arco (archivolta)
+  const arco = (ctx, ext, y0) => {
+    ctx.beginPath();
+    ctx.moveTo(X(x0 - ext), Y(y0)); ctx.lineTo(X(x0 - ext), Y(yR));
+    ctx.ellipse(X(xm), Y(yR), (rad + ext) * kx, (rad + ext) * ky, 0, PI, 0);
+    ctx.lineTo(X(x1 + ext), Y(y0)); ctx.closePath();
+  };
+  xc.fillStyle = '#dcd9d2'; arco(xc, 0.22, yA); xc.fill();
+  xa.fillStyle = 'rgb(200,200,200)'; arco(xa, 0.22, yA); xa.fill();
+  const g = xc.createLinearGradient(0, Y(yR + rad), 0, Y(yA));
+  g.addColorStop(0, '#7f909d'); g.addColorStop(0.35, '#3a4652'); g.addColorStop(1, '#1a1f25');
+  xc.fillStyle = g; arco(xc, 0, yA); xc.fill();
+  xa.fillStyle = 'rgb(40,40,40)'; arco(xa, 0, yA); xa.fill();
+  xr.fillStyle = 'rgb(0,30,0)'; arco(xr, 0, yA); xr.fill();
+  // carpintería: parteluz, travesaños y abanico
+  const C = '#2b2a28', t = 0.05;
+  rect(xm - t, yA, xm + t, yR + rad, C, 70, 150);
+  for (const y of [4.0, 6.0, yR]) rect(x0, y - t, x1, y + t, C, 70, 150);
+  xc.strokeStyle = C; xc.lineWidth = 0.09 * kx;
+  for (let k = 1; k < 4; k++) {
+    const a = PI + (k * PI) / 4;
+    xc.beginPath(); xc.moveTo(X(xm), Y(yR)); xc.lineTo(X(xm + Math.cos(a) * rad), Y(yR - Math.sin(a) * rad)); xc.stroke();
+  }
+  xc.globalAlpha = 0.12; xc.fillStyle = '#e4ecf2';
+  xc.fillRect(X(x0 + 0.1), Y(yR), X(xm - 0.15) - X(x0 + 0.1), (yR - 4.2) * ky);
+  xc.globalAlpha = 1;
+  // reja baja de hierro
+  rect(x0, 3.4, x1, 3.48, '#1d1d1c', 90, 120);
+  for (let x = x0 + 0.1; x < x1; x += 0.13) rect(x - 0.016, yA, x + 0.016, 3.45, '#1d1d1c', 90, 120);
+  // clave y ménsula sobre el arco
+  rect(xm - 0.2, yR + rad - 0.05, xm + 0.2, yR + rad + 0.55, '#e0ddd6', 235, 200);
+  sombra(xm - 0.2, xm + 0.2, yR + rad - 0.05, 0.2, 0.35);
+  // arquitrabe con dos fajas y friso liso
+  rect(0, 10.0, 4.0, 10.25, '#d4d1ca', 190, 205);
+  rect(0, 10.25, 4.0, 10.55, '#dad7d0', 205, 205); sombra(0, 4, 10.0, 0.18, 0.3);
+  rect(0, 10.55, 4.0, 11.15, '#d2cfc8', 170, 215);
+  // ático macizo con tablero rehundido y albardilla
+  rect(0, 11.7, 4.0, 13.2, '#cbc8c0', 160, 220);
+  P.tablero(0.5, 3.5, 12.0, 12.85, '#c6c3bb');
+  rect(0, 12.95, 4.0, 13.2, '#d8d5ce', 220, 200);
+  return P.fin();
+}
