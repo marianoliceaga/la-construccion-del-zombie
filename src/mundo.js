@@ -103,6 +103,50 @@ function separarGrupos(geo) {
 }
 
 // Plano XY (mapa) -> mundo XZ: (x, y, z) -> (x, z, -y)
+// Junta todas las mallas de un grupo en una por material (las mallas instanciadas quedan aparte).
+// Un monumento armado con decenas de piezas pasa a costar un puñado de llamadas de dibujo.
+function fusionarPorMaterial(raiz) {
+  raiz.updateMatrixWorld(true);
+  const inv = raiz.matrixWorld.clone().invert();
+  const porMat = new Map();
+  const salida = new THREE.Group();
+  const m4 = new THREE.Matrix4();
+  raiz.traverse((o) => {
+    if (!o.isMesh) return;
+    m4.multiplyMatrices(inv, o.matrixWorld);
+    if (o.isInstancedMesh) {
+      const c = o.clone();
+      m4.decompose(c.position, c.quaternion, c.scale);
+      salida.add(c);
+      return;
+    }
+    let g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone();
+    g.applyMatrix4(m4);
+    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const grupos = Array.isArray(o.material) && g.groups.length ? g.groups : [{ start: 0, count: g.attributes.position.count, materialIndex: 0 }];
+    for (const gr of grupos) {
+      const mat = mats[gr.materialIndex];
+      const parte = new THREE.BufferGeometry();
+      for (const k of ['position', 'normal']) {
+        const a = g.attributes[k];
+        parte.setAttribute(k, new THREE.Float32BufferAttribute(a.array.slice(gr.start * 3, (gr.start + gr.count) * 3), 3));
+      }
+      if (!porMat.has(mat)) porMat.set(mat, { geos: [], sombra: false });
+      const e = porMat.get(mat);
+      e.geos.push(parte);
+      e.sombra ||= o.castShadow;
+    }
+  });
+  for (const [mat, { geos, sombra }] of porMat) {
+    const m = new THREE.Mesh(mergeGeometries(geos), mat);
+    m.castShadow = sombra; m.receiveShadow = true;
+    salida.add(m);
+  }
+  salida.position.copy(raiz.position); salida.quaternion.copy(raiz.quaternion); salida.scale.copy(raiz.scale);
+  return salida;
+}
+
 function aMundo(geo, y0 = 0) {
   geo.rotateX(-PI / 2);
   if (y0) geo.translate(0, y0, 0);
@@ -1438,7 +1482,7 @@ export class Escenario {
     monumento.children[2].position.y = alto;
     monumento.position.y = 0.2;
     monumento.rotation.y = PI / 2; // de frente a la peatonal Sarmiento (este) y de dorso al oeste
-    grupo.add(monumento);
+    grupo.add(fusionarPorMaterial(monumento));
     // cantero de flores celestes y blancas alrededor del pedestal
     const R = 7.6;
     const cordon = elipse(R + 0.4, R + 0.4, 0, PI * 2, 64);
