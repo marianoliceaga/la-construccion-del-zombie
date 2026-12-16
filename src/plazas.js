@@ -10,7 +10,6 @@ const PI = Math.PI;
 // mallas agregadas por este módulo (para medir su costo)
 export const MALLAS = [];
 const SUELO = 0.2; // nivel del solado de las plazas
-const CARRARA = '#ebe9e3', HIERRO = '#2a2f2b', AGUA_CLARA = '#cfe0ea';
 const BRONCE = '#5a5440', PATINA = '#4d5a4a', GRANITO = '#8f8a84', GRANITO_C = '#aca69c', TRAVERTINO = '#e2d6bd', PIEDRA = '#c4bcae';
 
 // ------------------------------------------------------------------ primitivas en coordenadas locales (y arriba, frente = +z)
@@ -32,12 +31,6 @@ function palo(o, col, a, b, r0, r1 = r0, seg = 6) {
 }
 function bola(o, col, c, rx, ry = rx, rz = rx, det = 1) {
   const g = new THREE.IcosahedronGeometry(1, det); g.scale(rx, ry, rz); g.translate(c.x, c.y, c.z); o.push([g, col]);
-}
-// caja sin una de sus seis caras (orden de BoxGeometry: +x, -x, +y, -y, +z, -z)
-function sinCara(g, cara) {
-  const idx = Array.from(g.index.array), quita = new Set(idx.slice(cara * 6, cara * 6 + 6).map((_, k) => cara * 6 + k));
-  g.setIndex(idx.filter((_, k) => !quita.has(k)));
-  return g;
 }
 // aplica una matriz a las piezas agregadas desde el índice i0
 function mover(o, i0, m) { for (let i = i0; i < o.length; i++) o[i][0].applyMatrix4(m); }
@@ -316,7 +309,7 @@ function fundir(lista) {
 // ------------------------------------------------------------------ armado
 // Todo lo de una plaza cuelga de un solo chunk (el de su centro): menos llamadas de dibujo que repartirlo
 // entre los chunks que pisa. Como los árboles y los autos, se recorta antes que los edificios (c.menores).
-const NOMBRES = ['Plaza Independencia', 'Plaza San Martín', 'Plaza Chile', 'Plaza Italia', 'Plaza España', 'Plazoleta Pellegrini'];
+const NOMBRES = ['Plaza Independencia', 'Plaza San Martín', 'Plaza Chile', 'Plaza Italia', 'Plaza España'];
 function anclas(mundo) {
   const centros = [];
   for (const n of NOMBRES) {
@@ -412,21 +405,6 @@ export function plazas(mundo) {
         if (!dentro(o, x, y)) continue;
         chorro(e.jets, x, y, 1.0 + r2() * 3.0, 0.06);
       }
-    } else if (f.k === 'carrara') {
-      // Plazoleta Pellegrini: fuente octogonal de mármol blanco de Carrara con taza central. El surtidor,
-      // chico, va opaco en la malla de colores: sin malla transparente aparte.
-      const o = e.piezas;
-      for (const g of pretil(f.o, 1, 1, 0.58, SUELO + 0.27)) o.push([g, CARRARA]);
-      const i0 = o.length;
-      cil(o, CARRARA, 0.62, 0.5, 0.3, 0, 0.12, 0, 8);
-      cil(o, CARRARA, 0.3, 0.22, 0.95, 0, 0.4, 0, 8);
-      cil(o, CARRARA, 0.3, 1.15, 0.32, 0, 1.3, 0, 12);
-      cil(o, CARRARA, 0.12, 0.42, 0.2, 0, 1.62, 0, 10);
-      bola(o, CARRARA, V(0, 1.9, 0), 0.13, 0.13, 0.13, 0);
-      mover(o, i0, enSitio(f.x, f.y, SUELO - 0.02, 0));
-      const jets = [];
-      chorro(jets, f.x, f.y, 2.1, 0.05);
-      for (const g of jets) e.planos.push([g, AGUA_CLARA]);
     } else {
       // simples: un surtidor en el medio si cae en el agua
       if (dentro(f.o, f.x, f.y)) chorro(e.jets, f.x, f.y, 1.8, 0.07);
@@ -443,8 +421,6 @@ export function plazas(mundo) {
 
   faroles(mundo, D.faroles, de);
   bancosAzulejo(mundo, de);
-  if (D.pellegrini) pellegrini(D.pellegrini, de);
-  bancosHierro(mundo, de);
 
   // materiales compartidos (una llamada por material y chunk)
   const mJet = new THREE.MeshStandardMaterial({ color: 0xeef6ff, emissive: 0x1a2630, transparent: true, opacity: 0.36, roughness: 0.08, depthWrite: false });
@@ -627,113 +603,4 @@ function bancosAzulejo(mundo, de) {
   const geo = mergeGeometries(piezas);
   // horneados en la misma malla que el pretil de azulejos de la fuente (una llamada para toda la plaza)
   for (const [x, y, ang] of items) de(x, y).azulejo.push(geo.clone().applyMatrix4(enSitio(x, y, SUELO - 0.02, ang)));
-}
-
-// Plazoleta Pellegrini (Alem entre Primitivo de la Reta y San Juan): balaustrada blanca con pilares, cadenas
-// en la entrada de Alem, pérgolas de columnas de mármol con vigas de hierro y canteros con flores.
-// Lo que da sombra (pilares, zócalo, pasamanos, pérgolas) va con las piezas; balaustres, cadenas y flores
-// no proyectan.
-function pellegrini(P, de) {
-  // balaustres: tronco de cono de cinco caras sin tapas (las cubren zócalo y pasamanos)
-  const bal = new THREE.CylinderGeometry(0.05, 0.085, 0.58, 5, 1, true); bal.translate(0, 0.53, 0);
-  for (const ln of P.bal) {
-    const e = de(ln[0], ln[1]);
-    const pilar = (x, y, ang) => {
-      const o = e.piezas, i0 = o.length;
-      caja(o, CARRARA, 0.42, 0.98, 0.42); o[o.length - 1][0] = sinCara(o[o.length - 1][0], 2); caja(o, CARRARA, 0.5, 0.08, 0.5, 0, 0.98);
-      const remate = soloArriba(new THREE.OctahedronGeometry(1, 0)); remate.rotateY(PI / 4); remate.scale(0.17, 0.2, 0.17); remate.translate(0, 1.06, 0);
-      o.push([remate, CARRARA]); // remate piramidal sobre el capitel
-      mover(o, i0, enSitio(x, y, SUELO - 0.02, ang));
-    };
-    for (let i = 2; i < ln.length; i += 2) {
-      const ax = ln[i - 2], ay = ln[i - 1], bx = ln[i], by = ln[i + 1];
-      const L = Math.hypot(bx - ax, by - ay);
-      if (L < 0.05) continue;
-      const ang = Math.atan2(by - ay, bx - ax), m = enSitio((ax + bx) / 2, (ay + by) / 2, SUELO - 0.02, ang);
-      const o = e.piezas, i0 = o.length;
-      caja(o, CARRARA, L + 0.1, 0.24, 0.4); caja(o, CARRARA, L + 0.1, 0.1, 0.36, 0, 0.82);
-      mover(o, i0, m);
-      // pilares en las puntas y cada 3 m como mucho; balaustres cada 0.3 m entre pilares
-      const n = Math.max(1, Math.ceil(L / 3.2));
-      for (let k = 0; k <= n; k++) {
-        if (k === 0 && i > 2) continue; // el del vértice ya lo puso el tramo anterior
-        pilar(ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n, ang);
-      }
-      for (let k = 0; k < n; k++) {
-        const tramo = L / n, nb = Math.max(1, Math.floor((tramo - 0.42) / 0.3));
-        for (let j = 0; j < nb; j++) {
-          const d = (k * tramo + 0.21 + ((j + 0.5) * (tramo - 0.42)) / nb) - L / 2;
-          e.planos.push([bal.clone().applyMatrix4(new THREE.Matrix4().makeTranslation(d, 0, 0)).applyMatrix4(m), CARRARA]);
-        }
-      }
-    }
-  }
-  // cadenas de la entrada: pilar → bolardo de mármol, colgando en catenaria
-  for (const [ax, ay, bx, by] of P.cad) {
-    const e = de(ax, ay), o = e.piezas, i0 = o.length;
-    cil(o, CARRARA, 0.2, 0.16, 0.72, 0, 0, 0, 8); bola(o, CARRARA, V(0, 0.8, 0), 0.14, 0.14, 0.14, 0);
-    mover(o, i0, enSitio(bx, by, SUELO - 0.02, 0));
-    const pts = [];
-    for (let k = 0; k <= 8; k++) {
-      const t = k / 8, y = SUELO + 0.95 * (1 - t) + 0.7 * t - 0.38 * Math.sin(t * PI);
-      pts.push(V(ax + (bx - ax) * t, y, -(ay + (by - ay) * t)));
-    }
-    e.planos.push([new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 10, 0.055, 4, false), HIERRO]);
-  }
-  // pérgolas: ocho columnas de mármol, dos vigas y travesaños de hierro, enredadera arriba
-  const rv = TX.rng(1929);
-  for (const [x, y, ang, L, W] of P.per) {
-    const e = de(x, y), o = e.piezas, i0 = o.length;
-    for (const cx of [-L / 2, -L / 6, L / 6, L / 2]) for (const cz of [-W / 2, W / 2]) {
-      caja(o, CARRARA, 0.46, 0.3, 0.46, cx, 0, cz);
-      caja(o, CARRARA, 0.3, 2.3, 0.3, cx, 0.3, cz);
-      caja(o, CARRARA, 0.42, 0.14, 0.42, cx, 2.6, cz);
-    }
-    for (const cz of [-W / 2, W / 2]) caja(o, HIERRO, L + 0.9, 0.26, 0.16, 0, 2.74, cz);
-    for (let k = 0, n = Math.round(L / 0.75); k <= n; k++) caja(o, HIERRO, 0.09, 0.12, W + 0.7, -L / 2 + (k * L) / n, 3.0, 0);
-    for (let k = 0; k < 3; k++) bola(o, '#6b8c48', V(-L / 2 + 1.2 + rv() * (L - 2.4), 3.2, (rv() - 0.5) * W * 0.5), 0.9 + rv() * 0.5, 0.16, 0.8, 0);
-    mover(o, i0, enSitio(x, y, SUELO - 0.02, ang));
-  }
-  // flores en el borde de los canteros: mata redondeada con racimos de flores encima. Solo la mitad de
-  // arriba de cada pieza: la de abajo queda bajo el césped (mata) o dentro de la mata (flores)
-  const COLS = ['#b8363a', '#d77aa2', '#dcbc45', '#8a76c4'];
-  const mata = soloArriba(new THREE.OctahedronGeometry(1, 0)); mata.scale(0.55, 0.3, 0.3); mata.translate(0, 0.3, 0);
-  const flor = soloArriba(new THREE.OctahedronGeometry(1, 0)); flor.scale(0.13, 0.08, 0.11);
-  const rf = TX.rng(77);
-  for (const [x, y, ang, L, c] of P.flores) {
-    const e = de(x, y), m = enSitio(x, y, 0, ang);
-    e.planos.push([mata.clone().applyMatrix4(new THREE.Matrix4().makeScale(L / 1.0, 1, 1)).applyMatrix4(m), '#41622d']);
-    for (let k = 0; k < 4; k++) {
-      const g = flor.clone().translate((rf() - 0.5) * L * 0.8, 0.47 + rf() * 0.05, (rf() - 0.5) * 0.3);
-      e.planos.push([g.applyMatrix4(m), COLS[k === 3 ? (c + 1) % 4 : c]]);
-    }
-  }
-}
-// triángulos con algún vértice por encima del ecuador (la media pieza de arriba)
-function soloArriba(g) {
-  g = g.index ? g.toNonIndexed() : g;
-  const P = g.attributes.position, keep = [];
-  for (let t = 0; t < P.count; t += 3) if (P.getY(t) + P.getY(t + 1) + P.getY(t + 2) > 0) keep.push(t);
-  const n = new THREE.BufferGeometry();
-  for (const [k, a] of Object.entries(g.attributes)) { const it = a.itemSize, arr = new Float32Array(keep.length * 3 * it); keep.forEach((t, j) => arr.set(a.array.subarray(t * it, (t + 3) * it), j * 3 * it)); n.setAttribute(k, new THREE.BufferAttribute(arr, it)); }
-  return n;
-}
-
-// Bancos de hierro forjado con tablas de madera (Plazoleta Pellegrini): en la malla de colores de la plaza
-function bancosHierro(mundo, de) {
-  const items = mundo.mapa.bancos.filter((b) => b[3] === 4);
-  if (!items.length) return;
-  const o = [];
-  // sin caras que no se ven: tope de la pata delantera (bajo el larguero) y panza de las tablas del asiento
-  for (const s of [-0.75, 0.75]) {
-    caja(o, HIERRO, 0.07, 0.42, 0.06, s, 0, 0.18); o[o.length - 1][0] = sinCara(o[o.length - 1][0], 2);
-    caja(o, HIERRO, 0.07, 0.86, 0.06, s, 0, -0.2);
-    caja(o, HIERRO, 0.07, 0.05, 0.46, s, 0.4, -0.01);
-  }
-  for (let k = 0; k < 3; k++) { caja(o, '#7b5836', 1.8, 0.04, 0.12, 0, 0.44, 0.16 - k * 0.14); o[o.length - 1][0] = sinCara(o[o.length - 1][0], 3); }
-  for (let k = 0; k < 2; k++) caja(o, '#7b5836', 1.8, 0.1, 0.035, 0, 0.6 + k * 0.17, -0.23);
-  for (const [x, y, ang] of items) {
-    const m = enSitio(x, y, SUELO - 0.02, ang), e = de(x, y);
-    for (const [g, c] of o) e.planos.push([g.clone().applyMatrix4(m), c]);
-  }
 }
