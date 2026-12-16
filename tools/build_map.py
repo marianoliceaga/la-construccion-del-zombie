@@ -118,6 +118,20 @@ for wid, t, refs in WAYS:
             water.append(p)
 
 
+# Senderos peatonales (para el trazado de las plazas que en OSM no tienen el césped dibujado)
+FOOT = []
+for wid, t, refs in WAYS:
+    if t.get('highway') in ('footway', 'path') and t.get('area') != 'yes' and len(refs) > 1:
+        FOOT.append(LineString([NODES[r] for r in refs]))
+# Puntos que el césped deja libres (monumentos, juegos, bebederos)
+HUECOS = []
+for nid, t in NODE_TAGS.items():
+    if t.get('tourism') == 'artwork' or t.get('historic') in ('memorial', 'monument'):
+        HUECOS.append(Point(NODES[nid]).buffer(4.0))
+    elif t.get('leisure') == 'playground':
+        HUECOS.append(Point(NODES[nid]).buffer(7.0))
+
+
 def rnd(v):
     return round(v, 1)
 
@@ -152,21 +166,61 @@ def poly_json(p):
 
 # ---------------------------------------------------------------- emblemáticos
 LAND = {'160979123': 'teatro', '161862221': 'legislatura', '1297761348': 'sanfrancisco', '160945401': 'jesuitas',
-        '160945403': 'correo', '169108599': 'pasaje', '1488472983': 'gomez', '222644513': 'loreto'}
-# atrio de los Jesuitas hacia San Martín: dirección y largo
-ATRIOS = {'160945401': (0.9767, -0.2158, 28)}
+        '160945403': 'correo', '169108599': 'pasaje', '1488472983': 'gomez', '222644513': 'loreto',
+        '173937955': 'agustinalvarez', '173937954': 'pasadocuyano', '128241058': 'eca',
+        '179344888': 'hipotecario', '250705132': 'buci', '250705135': 'bolsa'}
+# atrios delante de la fachada (Jesuitas hacia San Martín, jardín del Colegio Agustín Álvarez sobre Chile,
+# patio del Museo del Pasado Cuyano sobre Montevideo):
+# dirección y largo
+ATRIOS = {'160945401': (0.9767, -0.2158, 28), '173937955': (0.9759, -0.2183, 12), '173937954': (0.2125, 0.977, 8)}
+PATIOS = set()  # plantas en U cuya envolvente se despeja
+# predios cuyo terreno queda libre
+SITIOS = set()
+# emblemáticos que en OSM son solo un nodo: planta rectangular sobre la línea de edificación de la
+# calle nombrada, centrada frente al nodo (frente y fondo en metros)
+NODOS = {'3195533122': ('teatromendoza', 'San Juan', 18.0, 44.0), '1735909033': ('bolsa2', 'España', 20.0, 24.0)}
 landmarks = []
 land_polys = []
+site_polys = []
 for wid, t, refs in WAYS:
+    if wid in SITIOS and len(refs) > 3:
+        site_polys.append(Polygon([NODES[r] for r in refs]))
     if wid in LAND and len(refs) > 3:
         landmarks.append({'k': LAND[wid], 'p': ring([NODES[r] for r in refs])})
         land_polys.append(Polygon([NODES[r] for r in refs]).buffer(1.5))
+        if wid in PATIOS:
+            land_polys.append(Polygon([NODES[r] for r in refs]).convex_hull.buffer(1.0))
         if wid in ATRIOS:
             # atrio delante de la fachada: se despejan los lotes hasta la calle
             dx, dy, d = ATRIOS[wid]
             pg = Polygon([NODES[r] for r in refs])
             land_polys.append(unary_union([pg, affinity.translate(pg, dx * d, dy * d)]).convex_hull)
+for nid, (k, calle_n, frente, fondo) in NODOS.items():
+    if nid not in NODES:
+        continue
+    pn = Point(NODES[nid])
+    cand = [s for s in streets if s[3] == calle_n]
+    if not cand:
+        continue
+    ls, width = min(((s[0], s[1]) for s in cand), key=lambda s: s[0].distance(pn))
+    d0 = ls.project(pn)
+    a, b = ls.interpolate(max(0.0, d0 - 1)), ls.interpolate(min(ls.length, d0 + 1))
+    L = math.hypot(b.x - a.x, b.y - a.y)
+    ux, uy = (b.x - a.x) / L, (b.y - a.y) / L
+    c = ls.interpolate(d0)
+    nx, ny = -uy, ux
+    if (pn.x - c.x) * nx + (pn.y - c.y) * ny < 0:
+        nx, ny = -nx, -ny
+    off = width / 2 + ACEQ_LIP + ACEQ_W + SIDEWALK
+    f0, f1 = off, off + fondo
+    h = frente / 2
+    pts = [(c.x + ux * s * h + nx * o, c.y + uy * s * h + ny * o) for s, o in ((-1, f0), (1, f0), (1, f1), (-1, f1))]
+    landmarks.append({'k': k, 'p': ring(pts)})
+    land_polys.append(Polygon(pts).buffer(1.5))
 LAND_U = unary_union(land_polys) if land_polys else None
+SITE_U = unary_union(site_polys) if site_polys else None
+if SITE_U is not None:
+    LAND_U = unary_union([LAND_U, SITE_U]) if LAND_U is not None else SITE_U
 
 # ---------------------------------------------------------------- manzanas
 blocks = []
@@ -246,7 +300,15 @@ for f in faces:
             inner_p = curb.buffer(-(ACEQ_LIP + ACEQ_W + 2.2), join_style=2)
             if not inner_p.is_empty:
                 g_in = sum(g.intersection(inner_p).area for g in grass if g.intersects(inner_p))
-                if g_in < 0.15 * inner_p.area:
+                fws = [f for f in FOOT if f.intersects(inner_p)]
+                if g_in < 0.15 * inner_p.area and len(fws) >= 5:
+                    # trazado real: el césped es lo que dejan los senderos de OSM, las fuentes y los monumentos
+                    libre = unary_union([f.buffer(1.7, cap_style=2) for f in fws] + [w.buffer(2.5) for w in water]
+                                        + [h for h in HUECOS if h.intersects(inner_p)])
+                    for gp in polys_of(inner_p.difference(libre)):
+                        if gp.area > 20:
+                            grass.append(gp)
+                elif g_in < 0.15 * inner_p.area:
                     c = inner_p.centroid
                     R = 400
                     paths = unary_union([
@@ -304,10 +366,16 @@ for f in faces:
                     piece = band.intersection(strip)
                     if claimed is not None:
                         piece = piece.difference(claimed)
+                    if LAND_U is not None and piece.intersects(LAND_U) and not piece.is_empty:
+                        # lo que pisa un emblemático se recorta y el resto sigue siendo lote, salvo que sea una
+                        # astilla o que el lote quede casi todo bajo el emblemático (esquinas, patios, atrios)
+                        if piece.intersection(LAND_U).area > 0.5 * piece.area:
+                            piece = Polygon()
+                        else:
+                            piece = piece.difference(LAND_U)
+                        piece = unary_union([q for q in polys_of(piece) if q.area > 30 and not q.buffer(-2.2).is_empty])
                     for pc in polys_of(piece):
                         if pc.area < 12:
-                            continue
-                        if LAND_U is not None and pc.intersection(LAND_U).area > 0.25 * pc.area:
                             continue
                         pc = pc.simplify(0.3)
                         if pc.is_empty or not isinstance(pc, Polygon):
@@ -331,11 +399,101 @@ for f in faces:
                     t += w
             # interior de la manzana (patios / techos bajos)
             if not core.is_empty:
+                if SITE_U is not None:
+                    core = core.difference(SITE_U)
                 for cp in polys_of(core):
                     if cp.area > 40:
                         lots.append({'p': ring(cp.simplify(0.5).exterior.coords), 'f': 0, 's': 0, 'e': None})
 
 print('manzanas', len(blocks), 'plazas', len(plazas), 'islas', len(islands), 'lotes', len(lots), 'acequias', len(aceq), 'arboles', len(trees))
+
+# ---------------------------------------------------------------- plazas emblemáticas
+# Las cinco plazas fundacionales con su aspecto actual: monumentos, fuentes, árboles de OSM (las palmeras
+# canarias de la plaza Chile), bancos, faroles y juegos.
+PLAZAS = {'Plaza Independencia': 'independencia', 'Plaza San Martín': 'sanmartin', 'Plaza Chile': 'chile',
+          'Plaza Italia': 'italia', 'Plaza España': 'espana'}
+PALMAS = {'chile': 0.35, 'independencia': 0.06, 'espana': 0.05}  # proporción de palmeras entre los árboles
+park_k = [(pp, PLAZAS[pn]) for pp, pn in parks if pn in PLAZAS]
+
+
+def plaza_de(x, y, margen=2.0):
+    pt = Point(x, y)
+    for pp, k in park_k:
+        if pp.buffer(margen).contains(pt):
+            return k
+    return None
+
+
+plaza_det = {'monumentos': [], 'fuentes': [], 'faroles': [], 'juegos': [], 'gradas': []}
+MONUS = {'1896973748': 'sanmartin', '1748621359': 'amistad', '1752496627': 'loba', '1809930000': 'friso'}
+for nid, t in NODE_TAGS.items():
+    x, y = NODES[nid]
+    k = plaza_de(x, y)
+    if not k:
+        continue
+    if nid in MONUS:
+        plaza_det['monumentos'].append({'k': MONUS[nid], 'x': rnd(x), 'y': rnd(y)})
+    elif t.get('tourism') == 'artwork' and t.get('artwork_type') == 'statue':
+        plaza_det['monumentos'].append({'k': 'busto', 'x': rnd(x), 'y': rnd(y)})
+    elif t.get('leisure') == 'playground':
+        plaza_det['juegos'].append([rnd(x), rnd(y)])
+    elif t.get('highway') == 'street_lamp':
+        plaza_det['faroles'].append([rnd(x), rnd(y), k])
+for wid, t, refs in WAYS:
+    if len(refs) < 4:
+        continue
+    pg = Polygon([NODES[r] for r in refs])
+    if not pg.is_valid:
+        continue
+    k = plaza_de(pg.centroid.x, pg.centroid.y)
+    if not k:
+        continue
+    if t.get('historic') == 'memorial':
+        plaza_det['monumentos'].append({'k': 'hermandad', 'p': ring(pg.exterior.coords)})
+    elif t.get('natural') == 'water':
+        c = pg.centroid
+        estilo = {'espana': 'azulejo', 'chile': 'mosaico', 'italia': 'dante'}.get(k, 'bandera' if t.get('name') == 'Fuente de la Bandera' else 'simple')
+        plaza_det['fuentes'].append({'k': estilo, 'x': rnd(c.x), 'y': rnd(c.y), 'o': ring(pg.exterior.coords)})
+    elif t.get('amenity') == 'theatre' or t.get('building') == 'grandstand':
+        plaza_det['gradas'].append(ring(pg.exterior.coords))
+    elif t.get('leisure') == 'playground':
+        plaza_det['juegos'].append([rnd(pg.centroid.x), rnd(pg.centroid.y)])
+# faroles a lo largo de los senderos de las plazas que no los tienen en OSM
+con_faroles = {f[2] for f in plaza_det['faroles']}
+for pp, k in park_k:
+    if k in con_faroles:
+        continue
+    inner = pp.buffer(-4)
+    lado = 1
+    for f in FOOT:
+        if not f.intersects(inner):
+            continue
+        seg = f.intersection(inner)
+        for ls in (seg.geoms if hasattr(seg, 'geoms') else [seg]):
+            if not isinstance(ls, LineString) or ls.length < 8:
+                continue
+            d = 5.0
+            while d < ls.length - 3:
+                p0, p1 = ls.interpolate(d), ls.interpolate(min(ls.length, d + 0.5))
+                L = math.hypot(p1.x - p0.x, p1.y - p0.y) or 1
+                nx, ny = -(p1.y - p0.y) / L * lado, (p1.x - p0.x) / L * lado
+                px, py = p0.x + nx * 2.1, p0.y + ny * 2.1
+                cerca = any(f2[2] == k and abs(f2[0] - px) < 9 and math.hypot(f2[0] - px, f2[1] - py) < 9 for f2 in plaza_det['faroles'])
+                if math.hypot(px, py) > 14 and not cerca:
+                    plaza_det['faroles'].append([rnd(px), rnd(py), k])
+                lado = -lado
+                d += 22.0
+# árboles de OSM dentro de las plazas (con su especie: las palmeras se dibujan aparte)
+osm_trees = []
+for nid, t in NODE_TAGS.items():
+    if t.get('natural') == 'tree':
+        x, y = NODES[nid]
+        if plaza_de(x, y):
+            if any(w.buffer(1.0).contains(Point(x, y)) for w in water):
+                continue  # mapeados dentro del agua de una fuente
+            palma = t.get('leaf_type') == 'palm' or t.get('genus') in ('Phoenix', 'Washingtonia')
+            osm_trees.append([rnd(x), rnd(y), round(random.uniform(1.0, 1.3), 2)] + ([3] if palma else []))
+trees += osm_trees
 
 # Árboles en plazas
 grass_out = []
@@ -344,6 +502,7 @@ for g in grass:
         grass_out.append(poly_json(g))
         # árboles dentro del césped
         minx, miny, maxx, maxy = g.bounds
+        kp = plaza_de(g.centroid.x, g.centroid.y, 5)
         cnt = int(g.area / 140)
         tries = 0
         placed = 0
@@ -351,7 +510,14 @@ for g in grass:
             tries += 1
             px, py = random.uniform(minx, maxx), random.uniform(miny, maxy)
             if g.buffer(-2).contains(Point(px, py)) and math.hypot(px, py) > 26:
-                trees.append([rnd(px), rnd(py), round(random.uniform(0.9, 1.5), 2)])
+                if any(math.hypot(px - o[0], py - o[1]) < 5 for o in osm_trees):
+                    continue
+                if any(w.buffer(2.0).contains(Point(px, py)) for w in water):
+                    continue  # el césped de OSM a veces pasa por debajo de las fuentes
+                tr = [rnd(px), rnd(py), round(random.uniform(0.9, 1.5), 2)]
+                if kp and random.random() < PALMAS.get(kp, 0):
+                    tr.append(3)
+                trees.append(tr)
                 placed += 1
 
 # ---------------------------------------------------------------- bancos y canteros
@@ -379,6 +545,27 @@ for g in grass:
             if math.hypot(px, py) > 14:
                 bancos.append([rnd(px), rnd(py), round(math.atan2(uy, ux), 3), 0])
             k += random.uniform(11, 17)
+# bancos de OSM en las plazas, mirando al sendero (el respaldo hacia el césped más cercano)
+for nid, t in NODE_TAGS.items():
+    if t.get('amenity') != 'bench':
+        continue
+    x, y = NODES[nid]
+    if not plaza_de(x, y) or any(math.hypot(x - b[0], y - b[1]) < 4 for b in bancos):
+        continue
+    pt = Point(x, y)
+    cerca = min((g for g in grass if g.distance(pt) < 12), key=lambda g: g.distance(pt), default=None)
+    ang = 0.0
+    if cerca is not None:
+        from shapely.ops import nearest_points
+        q = nearest_points(cerca.exterior, pt)[0]
+        dx, dy = q.x - x, q.y - y
+        if math.hypot(dx, dy) > 0.01:
+            ang = math.atan2(-dx, dy)
+    bancos.append([rnd(x), rnd(y), round(ang, 3), 0])
+# en la plaza España los bancos son de mampostería revestida en azulejos sevillanos
+for b in bancos:
+    if b[3] == 0 and plaza_de(b[0], b[1]) == 'espana':
+        b[3] = 3
 for ls, width, hw, nm, refs in streets:
     if hw != 'pedestrian':
         continue
@@ -484,7 +671,7 @@ out = {
     'streets': street_out, 'blocks': blocks, 'plazas': plazas,
     'islands': [poly_json(p) for p in islands if p.intersects(WORLD)],
     'aceq': aceq, 'trees': trees, 'lots': lots, 'grass': grass_out,
-    'water': [poly_json(p) for p in water], 'bancos': bancos, 'inters': inter_out, 'shops': shops,
+    'water': [poly_json(p) for p in water], 'bancos': bancos, 'plazaDet': plaza_det, 'inters': inter_out, 'shops': shops,
     'landmarks': landmarks, 'asphalt': [poly_json(p) for p in polys_of(asphalt) if p.area > 2],
     'ped': [poly_json(p) for p in polys_of(ped_area) if p.area > 2],
 }

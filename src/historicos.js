@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import * as TX from './texturas.js';
 import { T } from './colision.js';
-import { antihorario, muro, marco, caja, fronton, revestir, juntar, MAT_COLOR, matFachada } from './emblematicos.js';
+import { antihorario, muro, marco, caja, panel, columna, fronton, revestir, juntar, MAT_COLOR, matFachada } from './emblematicos.js';
 
 const PI = Math.PI;
 const calle = (t) => t === T.VEREDA || t === T.ASFALTO || t === T.ACEQUIA;
@@ -121,7 +121,7 @@ function cupula(P, r, x, y, z, { tambor = 3, colorCasquete = 'cupula' } = {}) {
   cruz(P.hierro, x, y + tambor + 0.4 + r + r * 0.7, z, 1.6);
 }
 
-function piezas() { return { piedra: [], clara: [], oscuro: [], techo: [], hierro: [], cupula: [], pizarra: [], vidrio: [], base: [] }; }
+function piezas() { return { piedra: [], clara: [], oscuro: [], techo: [], hierro: [], cupula: [], pizarra: [], vidrio: [], base: [], bronce: [], madera: [] }; }
 
 function cerrar(grupo, P, colores) {
   const local = new THREE.Group();
@@ -391,4 +391,431 @@ export function correo(mundo, pts0) {
     b.grupo.add(ins);
   }
   cerrar(b.grupo, P, { clara: 0xe4e1da, base: 0x8e8a84 });
+}
+
+// ------------------------------------------------------------------ piezas comunes de los nuevos
+// Balaustrada liviana (balaustres prismáticos) a lo largo de X, centrada en x0
+function balaustres(arr, largo, x0, y0, z, h = 0.9, paso = 0.34) {
+  const n = Math.max(2, Math.floor(largo / paso));
+  for (let i = 0; i < n; i++) caja(arr, 0.13, h - 0.24, 0.13, x0 - largo / 2 + (i + 0.5) * (largo / n), y0 + 0.12, z);
+  caja(arr, largo, 0.12, 0.32, x0, y0, z);
+  caja(arr, largo + 0.06, 0.13, 0.36, x0, y0 + h - 0.13, z);
+  const np = Math.max(1, Math.round(largo / 3.2));
+  for (let i = 0; i <= np; i++) caja(arr, 0.36, h + 0.05, 0.4, x0 - largo / 2 + (i * largo) / np, y0, z);
+}
+
+// Reja de hierro entre dos puntos del mapa (un plano con transparencia recortada)
+let _matReja = null;
+function reja(pos, uv, a, b, h = 2.1, y0 = 0.2) {
+  const L = Math.hypot(b[0] - a[0], b[1] - a[1]), u = L / 1.6;
+  for (const [P, y, uu, vv] of [[a, y0, 0, 0], [b, y0, u, 0], [b, y0 + h, u, 1], [a, y0, 0, 0], [b, y0 + h, u, 1], [a, y0 + h, 0, 1]]) {
+    pos.push(P[0], y, -P[1]); uv.push(uu, vv);
+  }
+}
+function mallaReja(grupo, pos, uv) {
+  if (!pos.length) return;
+  if (!_matReja) _matReja = new THREE.MeshStandardMaterial({ map: TX.texReja(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.55, metalness: 0.3 });
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, _matReja); m.castShadow = true;
+  grupo.add(m);
+}
+
+// Letrero plano sobre un muro (marco local del muro: x a lo largo, y alto, z afuera)
+function letrero(grupo, M, textura, w, h, x, y, z) {
+  const g = new THREE.PlaneGeometry(w, h); g.translate(x, y, z); g.applyMatrix4(M);
+  grupo.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: textura, roughness: 0.6 })));
+}
+
+// Envolvente convexa (cadena monótona)
+function envolvente(pts) {
+  const p = pts.map((q, i) => [q[0], q[1], i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], hi = [];
+  for (const q of p) { while (lo.length > 1 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (const q of p.slice().reverse()) { while (hi.length > 1 && cr(hi[hi.length - 2], hi[hi.length - 1], q) <= 0) hi.pop(); hi.push(q); }
+  return lo.slice(0, -1).concat(hi.slice(0, -1));
+}
+
+// Distancia desde un muro hasta la acequia o su lugar (para ubicar la reja sobre la línea municipal)
+function hastaLaAcequia(mundo, m, max = 25) {
+  for (let d = 0.5; d < max; d += 0.25) {
+    const t = mundo.m2.tipo(m.mx + m.nx * d, m.my + m.ny * d);
+    if (t === T.ACEQUIA) return d;
+    if (t === T.ASFALTO) return d - 1.0; // tramo sin acequia: el cordón está un metro más afuera
+  }
+  return null;
+}
+
+// ------------------------------------------------------------------ Colegio Nacional Agustín Álvarez
+// Planta de OSM (cuerpo al frente sobre Chile y pabellones con patios hacia el fondo). Dos plantas
+// académicas, cuerpo central saliente con pilastras, portal, frontis e inscripción, cuerpos extremos
+// y la reja del jardín sobre la línea municipal.
+export function agustinAlvarez(mundo, pts0) {
+  const H = 11;
+  const b = base(mundo, pts0, H, '#e0cdb0', 1864);
+  sinCarteles.push(b.pts);
+  b.grupo.add(revestir(mundo, b.pts, H, matFachada(TX.texAgustinAlvarez()), 4, 11, 0.04, b.aCalle));
+  // el frente: el muro más largo que mira a la calle Chile (hacia el este)
+  const dir = [0.9759, -0.2183];
+  let fr = null;
+  for (const m of b.muros) if (m.nx * dir[0] + m.ny * dir[1] > 0.9 && (!fr || m.L > fr.L)) fr = m;
+  const P = piezas();
+  for (const m of b.muros) {
+    if (!b.aCalle(m)) continue;
+    const loc = { clara: [], base: [] };
+    caja(loc.clara, m.L + 0.3, 0.45, 0.55, 0, 10.0, 0.25);
+    caja(loc.clara, m.L + 0.1, 0.3, 0.35, 0, 5.3, 0.17);
+    caja(loc.base, m.L + 0.05, 0.8, 0.2, 0, 0, 0.1);
+    for (const k of Object.keys(loc)) P[k].push(...aMundo(loc[k], marco(m)));
+  }
+  if (fr) {
+    const M = marco(fr), loc = { piedra: [], clara: [], oscuro: [], base: [], hierro: [] };
+    const L = fr.L, Wc = Math.min(16, L * 0.28), sal = 0.9;
+    // cuerpo central: volumen saliente revestido, pilastras gigantes, portal, frontis
+    caja(loc.piedra, Wc, H + 1.2, sal, 0, 0, sal / 2);
+    const mPan = panel(Wc, H + 1.2, 4, 11, 0, 0, sal + 0.02);
+    const pf = new THREE.Mesh(mPan.applyMatrix4(M), matFachada(TX.texAgustinAlvarez())); b.grupo.add(pf);
+    for (const s of [-1, 1]) {
+      caja(loc.piedra, 0.8, H + 1.2, sal + 0.2, s * (Wc / 2 - 0.4), 0, sal / 2 + 0.1);
+      for (const x of [s * 2.2, s * (Wc / 2 - 2.0)]) caja(loc.clara, 0.75, H - 1.8, 0.3, x, 0.8, sal + 0.15);
+    }
+    caja(loc.clara, Wc + 0.6, 0.6, sal + 0.7, 0, H + 0.6, sal / 2 + 0.2);
+    abertura(loc, 3.0, 5.0, 0, 0.6, sal + 0.05, false, 0.45);
+    for (let k = 0; k < 3; k++) caja(loc.base, 6 - k * 0.6, 0.2, 1.2 - k * 0.35, 0, k * 0.2, sal + 0.6 - k * 0.17);
+    fronton(loc.piedra, Wc - 1.0, 2.6, H + 1.5, -0.2, sal + 0.4);
+    letrero(b.grupo, M, TX.texInscripcion('COLEGIO NACIONAL AGUSTÍN ÁLVAREZ', '#e7dcc6', 1024, 64), Wc - 2.4, 0.62, 0, H - 0.35, sal + 0.04);
+    const asta = new THREE.CylinderGeometry(0.05, 0.07, 5, 6); asta.translate(0, H + 4.1 + 2.5, sal / 2); loc.hierro.push(asta);
+    // parapeto con balaustres sobre el cuerpo central y macizo en el resto
+    balaustres(loc.clara, Wc - 1, 0, H + 1.2, sal / 2, 0.95);
+    caja(loc.clara, L - Wc, 0.9, 0.35, 0, H, 0.15);
+    // cuerpos extremos levemente salientes
+    for (const s of [-1, 1]) {
+      const x = s * (L / 2 - 3.5);
+      caja(loc.piedra, 7, H + 0.5, 0.45, x, 0, 0.22);
+      const pe = panel(7, H + 0.5, 3.5, 11, x, 0, 0.47); pe.applyMatrix4(M);
+      b.grupo.add(new THREE.Mesh(pe, matFachada(TX.texAgustinAlvarez())));
+      caja(loc.clara, 7.4, 0.5, 0.9, x, H + 0.5, 0.25);
+    }
+    for (const k of Object.keys(loc)) P[k].push(...aMundo(loc[k], M));
+    // reja del jardín sobre la línea municipal, a lo largo de todo el predio
+    const d = hastaLaAcequia(mundo, fr);
+    if (d && d > 6) {
+      const off = d - 3.6, ext = L / 2 + 1;
+      const A = [fr.mx + fr.nx * off - fr.ux * ext, fr.my + fr.ny * off - fr.uy * ext];
+      const B = [fr.mx + fr.nx * off + fr.ux * ext, fr.my + fr.ny * off + fr.uy * ext];
+      const pos = [], uv = [];
+      const corte = [-6, 6]; // portón frente al cuerpo central
+      const pt = (t) => [fr.mx + fr.nx * off + fr.ux * t, fr.my + fr.ny * off + fr.uy * t];
+      reja(pos, uv, A, pt(corte[0])); reja(pos, uv, pt(corte[1]), B);
+      mallaReja(b.grupo, pos, uv);
+      const Mr = marco({ ...fr, mx: fr.mx + fr.nx * off, my: fr.my + fr.ny * off });
+      const lr = { base: [], clara: [] };
+      caja(lr.base, 2 * ext, 0.25, 0.45, 0, 0, 0);
+      for (let t = -ext; t <= ext + 0.01; t += (2 * ext) / Math.round((2 * ext) / 4)) caja(lr.clara, 0.5, 2.5, 0.5, t, 0, 0);
+      for (const t of corte) caja(lr.clara, 0.8, 3.2, 0.8, t, 0, 0);
+      for (const k of Object.keys(lr)) P[k].push(...aMundo(lr[k], Mr));
+    }
+  }
+  cerrar(b.grupo, P, { piedra: 0xe0cdb0, clara: 0xefe4cf, oscuro: 0x1e2227, base: 0x9f978a, hierro: 0x2a2a29 });
+}
+
+// ------------------------------------------------------------------ Museo del Pasado Cuyano
+// Casona en U de una planta (1873) sobre Montevideo: patio delantero cerrado por una reja con pilares
+// y portón, parapeto con balaustres y la placa del museo sobre el ingreso.
+export function pasadoCuyano(mundo, pts0) {
+  const H = 6.8;
+  const b = base(mundo, pts0, H, '#d9b78c', 1873);
+  sinCarteles.push(b.pts);
+  const tx = TX.texPasadoCuyano();
+  b.grupo.add(revestir(mundo, b.pts, H, matFachada(tx), 3.6, 6.8, 0.04, b.aCalle));
+  const dir = [0.2125, 0.977];
+  const P = piezas();
+  let fondo = null;
+  for (const m of b.muros) {
+    if (!b.aCalle(m)) continue;
+    const loc = { clara: [] };
+    caja(loc.clara, m.L + 0.3, 0.4, 0.5, 0, 5.85, 0.2);
+    if (m.nx * dir[0] + m.ny * dir[1] > 0.9 && m.L > 6) {
+      balaustres(loc.clara, m.L, 0, H, 0.15, 0.85);
+      if (!fondo || (m.mx * dir[0] + m.my * dir[1]) < (fondo.mx * dir[0] + fondo.my * dir[1])) fondo = m;
+    } else caja(loc.clara, m.L, 0.8, 0.3, 0, H, 0.15);
+    P.clara.push(...aMundo(loc.clara, marco(m)));
+  }
+  // ingreso en el muro del fondo del patio: portal con marco y placa
+  if (fondo) {
+    const M = marco(fondo), loc = { clara: [], oscuro: [], madera: [], base: [] };
+    caja(loc.clara, 3.6, 4.6, 0.25, 0, 0, 0.12);
+    caja(loc.madera, 2.2, 3.6, 0.1, 0, 0.3, 0.3);
+    caja(loc.base, 4.4, 0.3, 1.4, 0, 0, 0.7);
+    for (const k of Object.keys(loc)) P[k].push(...aMundo(loc[k], M));
+    letrero(b.grupo, M, TX.texInscripcion('MUSEO DEL PASADO CUYANO', '#f1e8d8', 1024, 80), 5.2, 0.42, 0, 5.15, 0.32);
+  }
+  // reja sobre la línea municipal, cerrando la U
+  const h = envolvente(b.pts), n = b.pts.length, pos = [], uv = [];
+  for (let i = 0; i < h.length; i++) {
+    const ia = h[i][2], ic = h[(i + 1) % h.length][2];
+    if (Math.abs(ia - ic) === 1 || Math.abs(ia - ic) === n - 1) continue;
+    // la reja cierra solo el tramo donde la planta se aparta de la envolvente (la boca del patio)
+    const ida = (ic - ia + n) % n, vuelta = (ia - ic + n) % n, paso = ida <= vuelta ? 1 : -1;
+    const cad = [];
+    for (let k = ia; ; k = (k + paso + n) % n) { cad.push(b.pts[k]); if (k === ic) break; }
+    const A0 = b.pts[ia], C0 = b.pts[ic], LL = Math.hypot(C0[0] - A0[0], C0[1] - A0[1]);
+    const dist = (q) => Math.abs((q[0] - A0[0]) * (C0[1] - A0[1]) - (q[1] - A0[1]) * (C0[0] - A0[0])) / LL;
+    let s0 = 0, s1 = cad.length - 1;
+    while (s0 < cad.length - 2 && dist(cad[s0 + 1]) < 1) s0++;
+    while (s1 > s0 + 1 && dist(cad[s1 - 1]) < 1) s1--;
+    if (s1 - s0 < 2) continue;
+    const a = cad[s0], c = cad[s1];
+    const L = Math.hypot(c[0] - a[0], c[1] - a[1]);
+    if (L < 3) continue;
+    const ux = (c[0] - a[0]) / L, uy = (c[1] - a[1]) / L;
+    const pt = (t) => [a[0] + ux * t, a[1] + uy * t];
+    reja(pos, uv, pt(0.4), pt(L / 2 - 1.6), 1.9, 0.6); reja(pos, uv, pt(L / 2 + 1.6), pt(L - 0.4), 1.9, 0.6);
+    reja(pos, uv, pt(L / 2 - 1.6), pt(L / 2 + 1.6), 2.4, 0.1);
+    const Mr = marco({ ux, uy, nx: uy, ny: -ux, mx: (a[0] + c[0]) / 2, my: (a[1] + c[1]) / 2 });
+    const lr = [];
+    caja(lr, L, 0.6, 0.4, 0, 0, 0);
+    for (const t of [-L / 2 + 0.3, -1.75, 1.75, L / 2 - 0.3]) caja(lr, 0.6, 2.9, 0.6, t, 0, 0);
+    P.clara.push(...aMundo(lr, Mr));
+  }
+  mallaReja(b.grupo, pos, uv);
+  cerrar(b.grupo, P, { clara: 0xf1e8d8, oscuro: 0x1e2227, madera: 0x5b4632, base: 0x9b8f80 });
+}
+
+// ------------------------------------------------------------------ Teatro Mendoza
+// Sala a la italiana detrás de un frente art decó más alto: aletas verticales escalonadas, torre
+// central con remate, marquesina con el letrero y la sala con techo a dos aguas.
+export function teatroMendoza(mundo, pts0) {
+  const H = 12, Hf = 15.5;
+  const b = base(mundo, pts0, H, '#e6dcc8', 1949);
+  sinCarteles.push(b.pts);
+  // el frente: el muro corto que tiene el asfalto de San Juan delante
+  let fr = null;
+  for (const m of b.muros) if (m.L < 25 && mundo.m2.tipo(m.mx + m.nx * 12, m.my + m.ny * 12) === T.ASFALTO) fr = m;
+  if (!fr) fr = b.muros.reduce((a, c) => (c.L < a.L ? c : a));
+  const D = marcoFachada(b.pts, fr.nx, fr.ny).D;
+  const M = marco(fr), L = fr.L, P = piezas();
+  const loc = { clara: [], oscuro: [], bronce: [], techo: [], base: [] };
+  // cuerpo del frente, más alto que la sala, revestido con la textura
+  caja(loc.clara, L, Hf, 3.0, 0, 0, -1.5);
+  const pf = panel(L, Hf, L / Math.max(1, Math.round(L / 4.5)), 15.5, 0, 0, 0.03);
+  b.grupo.add(new THREE.Mesh(pf.applyMatrix4(M), matFachada(TX.texTeatroMendoza())));
+  // aletas verticales con remate escalonado y torre central
+  for (const x of [-L / 2 + 0.3, -L / 6, L / 6, L / 2 - 0.3]) {
+    caja(loc.clara, 0.6, Hf - 4.2, 0.5, x, 4.2, 0.25);
+    for (let k = 0; k < 3; k++) caja(loc.clara, 0.6 - k * 0.12, 0.7, 0.5 - k * 0.1, x, Hf + k * 0.7, 0.25 - k * 0.05);
+  }
+  caja(loc.clara, 3.2, Hf + 3.0, 1.2, 0, 4.2, 0.6);
+  for (let k = 0; k < 3; k++) caja(loc.clara, 2.6 - k * 0.7, 0.9, 1.0 - k * 0.2, 0, Hf + 7.2 - 4.2 + k * 0.9, 0.5);
+  for (const dx of [-0.8, 0, 0.8]) caja(loc.oscuro, 0.3, Hf - 6.5, 0.05, dx, 5.8, 1.22);
+  const asta = new THREE.CylinderGeometry(0.04, 0.06, 3, 6); asta.translate(0, Hf + 5.7 + 1.5, 0.5); loc.bronce.push(asta);
+  // marquesina sobre la vereda con frentín luminoso
+  caja(loc.clara, L - 2, 0.35, 3.4, 0, 3.9, 1.7);
+  caja(loc.bronce, L - 1.8, 0.9, 0.12, 0, 4.25, 3.42);
+  // sala: techo a dos aguas detrás del frente
+  dosAguas(loc.techo, L - 0.6, Math.max(4, D - 3.5), H, 2.6, -3.0);
+  for (const k of Object.keys(loc)) P[k].push(...aMundo(loc[k], M));
+  letrero(b.grupo, M, TX.texLetrero('TEATRO MENDOZA', '#7d1f1f', '#f6e7c0', 1024, 96), L - 2.2, 0.78, 0, 4.7, 3.5);
+  letrero(b.grupo, M, TX.texLetrero('TEATRO', '#e6dcc8', '#7a2020', 512, 128), 2.6, 0.65, 0, Hf + 1.2, 1.23);
+  cerrar(b.grupo, P, { clara: 0xeee6d6, oscuro: 0x2a3138, bronce: 0x8a7146, techo: 0x7a7570, base: 0x4c4744 });
+}
+
+// ------------------------------------------------------------------ Espacio Contemporáneo de Arte
+// Ex Banco de Mendoza: basamento almohadillado, pilastras de orden gigante, cornisa y balaustrada en
+// los muros a 9 de Julio y Gutiérrez; en la esquina redondeada, el ingreso con columnas, el ático con
+// el reloj y el grupo escultórico; atrás asoma la cúpula vidriada del gran salón octogonal.
+export function eca(mundo, pts0) {
+  const H = 17;
+  const b = base(mundo, pts0, H, '#d6cfc2', 1918);
+  sinCarteles.push(b.pts);
+  b.grupo.add(revestir(mundo, b.pts, H, matFachada(TX.texECA()), 4.2, 17, 0.04, b.aCalle));
+  const P = piezas();
+  const calles = b.muros.filter((m) => b.aCalle(m));
+  const largos = calles.slice().sort((a, c) => c.L - a.L).slice(0, 2);
+  let bx = 0, by = 0;
+  for (const m of largos) { bx += m.nx; by += m.ny; }
+  const bl = Math.hypot(bx, by) || 1; bx /= bl; by /= bl;
+  let esq = null;
+  for (const m of calles) if (m.L > 3 && m.L < 12 && (!esq || m.nx * bx + m.ny * by > esq.nx * bx + esq.ny * by)) esq = m;
+  for (const m of calles) {
+    const loc = { clara: [], base: [] }, n = Math.max(1, Math.round(m.L / 4.2));
+    caja(loc.base, m.L + 0.1, 0.7, 0.25, 0, 0, 0.12);
+    caja(loc.clara, m.L + 0.3, 0.45, 0.45, 0, 6.0, 0.22);
+    if (m.L > 6) for (let k = 0; k <= n; k++) caja(loc.clara, 0.55, 7.25, 0.22, -m.L / 2 + (k * m.L) / n, 6.45, 0.11);
+    caja(loc.clara, m.L + 1.0, 0.6, 1.1, 0, 14.8, 0.45);
+    if (m !== esq) balaustres(loc.clara, m.L, 0, H, 0.2, 1.0);
+    for (const k of Object.keys(loc)) P[k].push(...aMundo(loc[k], marco(m)));
+  }
+  if (esq) {
+    const M = marco(esq), loc = { clara: [], oscuro: [], bronce: [], base: [] };
+    const w = Math.max(5, esq.L);
+    // portal en arco, dos columnas jónicas y escalinata
+    abertura(loc, 2.8, 5.0, 0, 0.7, 0.3, false, 0.5);
+    for (const s of [-1, 1]) columna(loc.clara, s * 1.95, 0.75, 1.0, 13.0, 0.42, 'jonico');
+    caja(loc.clara, w + 0.8, 1.2, 1.9, 0, 13.75, 0.5);
+    for (let k = 0; k < 3; k++) caja(loc.base, w + 0.6 - k * 0.4, 0.25, 2.2 - k * 0.45, 0, k * 0.25, 1.0 - k * 0.22);
+    // ático con el reloj y el grupo escultórico
+    caja(loc.clara, w, 4.2, 1.4, 0, H, 0.0);
+    caja(loc.clara, w + 0.5, 0.45, 1.8, 0, H + 4.2, 0.0);
+    const s0 = new THREE.CylinderGeometry(1.55, 1.55, 0.2, 24); s0.rotateX(PI / 2); s0.translate(0, H + 2.1, 0.75); loc.bronce.push(s0);
+    caja(loc.clara, 2.6, 1.4, 1.6, 0, H + 4.65, 0.0);
+    const yF = H + 6.05;
+    const figura = (x, z, alto, ang) => {
+      const t = new THREE.CylinderGeometry(alto * 0.11, alto * 0.17, alto * 0.62, 7); t.translate(0, alto * 0.31, 0);
+      const c = new THREE.SphereGeometry(alto * 0.085, 8, 6); c.translate(0, alto * 0.72, 0);
+      const br = new THREE.CylinderGeometry(alto * 0.04, alto * 0.04, alto * 0.42, 5); br.rotateZ(0.9); br.translate(alto * 0.13, alto * 0.62, 0);
+      for (const g of [t, c, br]) { g.rotateY(ang); g.translate(x, yF, z); loc.bronce.push(g); }
+    };
+    figura(0, 0, 3.4, 0); figura(-1.0, 0.2, 2.2, 0.6); figura(1.0, 0.2, 2.2, -0.6 + PI);
+    for (const k of Object.keys(loc)) P[k].push(...aMundo(loc[k], M));
+    const g = new THREE.CircleGeometry(1.4, 32); g.translate(0, H + 2.1, 0.87); g.applyMatrix4(M);
+    b.grupo.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: TX.texReloj(), roughness: 0.5 })));
+  }
+  // cúpula vidriada del salón octogonal sobre un tambor, con nervios y linterna
+  let r = Infinity;
+  for (const m of b.muros) {
+    const d = Math.abs((b.cx - m.mx) * m.nx + (b.cy - m.my) * m.ny);
+    if (m.L > 8) r = Math.min(r, d);
+  }
+  r = Math.min(10, r * 0.55);
+  const t = new THREE.CylinderGeometry(r, r, 2.4, 8); t.translate(b.cx, H + 1.2, -b.cy); P.piedra.push(t);
+  caja(P.clara, r * 2.1, 0.4, r * 2.1, b.cx, H + 2.4, -b.cy).rotateY(0);
+  const c = new THREE.SphereGeometry(r * 0.98, 16, 6, 0, PI * 2, 0, PI / 2); c.scale(1, 0.5, 1); c.translate(b.cx, H + 2.8, -b.cy); P.vidrio.push(c);
+  for (let k = 0; k < 4; k++) {
+    const n = new THREE.TorusGeometry(r, 0.14, 4, 12, PI); n.scale(1, 0.5, 1); n.rotateY((k * PI) / 4); n.translate(b.cx, H + 2.8, -b.cy); P.hierro.push(n);
+  }
+  const lin = new THREE.CylinderGeometry(1.0, 1.1, 1.6, 8); lin.translate(b.cx, H + 2.8 + r * 0.5 + 0.7, -b.cy); P.clara.push(lin);
+  const lc = new THREE.ConeGeometry(1.3, 1.1, 8); lc.translate(b.cx, H + 2.8 + r * 0.5 + 2.0, -b.cy); P.hierro.push(lc);
+  cerrar(b.grupo, P, { piedra: 0xd6cfc2, clara: 0xe3ddd2, oscuro: 0x1e2227, bronce: 0x4f5a4c, base: 0x8e8b86, vidrio: 0x55707e, hierro: 0x3a3d3e });
+}
+
+// ------------------------------------------------------------------ ex Banco Hipotecario Nacional
+// Neoplateresco de piedra dorada: cornisa y crestería de pináculos en los muros a la calle y, en la
+// esquina retirada frente a la plaza San Martín, un frontispicio labrado más alto que el edificio, con
+// portal en arco, columnas, escudo y remate.
+export function hipotecario(mundo, pts0) {
+  const H = 16;
+  const b = base(mundo, pts0, H, '#d2b98f', 1934);
+  sinCarteles.push(b.pts);
+  const tx = TX.texHipotecario();
+  b.grupo.add(revestir(mundo, b.pts, H, matFachada(tx), 4, 16, 0.04, b.aCalle));
+  const P = piezas();
+  const calles = b.muros.filter((m) => b.aCalle(m));
+  for (const m of calles) {
+    const loc = { clara: [], base: [] };
+    caja(loc.clara, m.L + 0.6, 0.5, 0.8, 0, 14.95, 0.3);
+    caja(loc.base, m.L + 0.05, 1.0, 0.2, 0, 0, 0.1);
+    caja(loc.clara, m.L, 0.7, 0.35, 0, H, 0.12);
+    // crestería: pináculos sobre el antepecho
+    const n = Math.max(1, Math.round(m.L / 2));
+    for (let k = 0; k <= n; k++) {
+      const x = -m.L / 2 + (k * m.L) / n;
+      caja(loc.clara, 0.3, 0.5, 0.3, x, H + 0.7, 0.12);
+      const c = new THREE.ConeGeometry(0.16, 0.9, 4); c.rotateY(PI / 4); c.translate(x, H + 1.65, 0.12); loc.clara.push(c);
+    }
+    for (const k of Object.keys(loc)) P[k].push(...aMundo(loc[k], marco(m)));
+  }
+  // esquina: el muro corto mejor orientado hacia la bisectriz de los dos frentes largos
+  const largos = calles.slice().sort((a, c) => c.L - a.L).slice(0, 2);
+  let bx = 0, by = 0;
+  for (const m of largos) { bx += m.nx; by += m.ny; }
+  const bl = Math.hypot(bx, by) || 1; bx /= bl; by /= bl;
+  let esq = null;
+  for (const m of calles) if (m.L > 3 && m.L < 10 && (!esq || m.nx * bx + m.ny * by > esq.nx * bx + esq.ny * by)) esq = m;
+  if (esq) {
+    const M = marco({ ...esq, nx: bx, ny: by, ux: -by, uy: bx });
+    const loc = { clara: [], piedra: [], oscuro: [], madera: [], base: [] };
+    const w = 6.5, Ht = H + 4.5;
+    caja(loc.piedra, w, Ht, 1.2, 0, 0, 0.1);
+    const pf = panel(w, H, 4, 16, 0, 0, 0.72); pf.applyMatrix4(M); b.grupo.add(new THREE.Mesh(pf, matFachada(tx)));
+    // portal en arco de doble altura con puerta de madera
+    abertura(loc, 2.6, 5.2, 0, 1.0, 0.75, false, 0.45);
+    caja(loc.madera, 2.4, 3.6, 0.08, 0, 1.0, 0.85);
+    for (let k = 0; k < 4; k++) caja(loc.base, w + 1.2 - k * 0.3, 0.25, 1.8 - k * 0.35, 0, k * 0.25, 1.4 - k * 0.17);
+    // columnas pareadas en dos cuerpos y entablamentos
+    for (const s of [-1, 1]) for (const [y0, h] of [[1.0, 6.2], [7.6, 5.4], [13.4, 4.4]]) {
+      const c = new THREE.CylinderGeometry(0.2, 0.24, h - 0.5, 10); c.translate(s * 2.6, y0 + 0.25 + (h - 0.5) / 2, 0.95); loc.clara.push(c);
+      caja(loc.clara, 0.6, 0.25, 0.6, s * 2.6, y0, 0.95); caja(loc.clara, 0.62, 0.25, 0.62, s * 2.6, y0 + h - 0.25, 0.95);
+    }
+    for (const y of [7.2, 12.95, 17.75]) caja(loc.clara, w + 0.5, 0.45, 1.7, 0, y, 0.55);
+    // escudo con orla, ventana del segundo cuerpo y remate curvo con pináculos
+    abertura(loc, 1.6, 3.2, 0, 8.4, 0.75, false, 0.3);
+    const e = new THREE.CylinderGeometry(0.85, 0.85, 0.25, 16); e.rotateX(PI / 2); e.translate(0, 15.6, 0.85); loc.clara.push(e);
+    const o = new THREE.TorusGeometry(1.0, 0.12, 5, 18); o.translate(0, 15.6, 0.9); loc.clara.push(o);
+    const s = new THREE.Shape(); s.moveTo(-w / 2, 0); s.lineTo(w / 2, 0); s.quadraticCurveTo(w / 2, 2.2, 0, 2.6); s.quadraticCurveTo(-w / 2, 2.2, -w / 2, 0);
+    const rem = new THREE.ExtrudeGeometry(s, { depth: 0.9, bevelEnabled: false, curveSegments: 6 }); rem.translate(0, Ht - 0.3, 0.15); loc.piedra.push(rem);
+    for (const x of [-w / 2, 0, w / 2]) {
+      const c = new THREE.ConeGeometry(0.22, 1.4, 4); c.rotateY(PI / 4); c.translate(x, Ht + (x ? 0.4 : 2.9), 0.6); loc.clara.push(c);
+    }
+    for (const k of Object.keys(loc)) P[k].push(...aMundo(loc[k], M));
+  }
+  cerrar(b.grupo, P, { clara: 0xe0caa2, piedra: 0xd2b98f, oscuro: 0x1e2227, madera: 0x4a3524, base: 0x7d746a });
+}
+
+// ------------------------------------------------------------------ Bolsa de Comercio de Mendoza
+// Las dos sedes en la esquina de la Peatonal Sarmiento y España: oficinas modernas con planta baja
+// vidriada, cornisa delgada y el nombre en letras de acero sobre el ingreso.
+function bolsaComun(mundo, pts0, H, seed, texto) {
+  const b = base(mundo, pts0, H, '#d9d2c3', seed);
+  sinCarteles.push(b.pts);
+  b.grupo.add(revestir(mundo, b.pts, H, matFachada(TX.texBolsa()), 3.6, 22, 0.04, b.aCalle));
+  const P = piezas();
+  let fr = null;
+  for (const m of b.muros) {
+    if (!b.aCalle(m)) continue;
+    if (!fr || m.L > fr.L) fr = m;
+    const loc = { clara: [], base: [] };
+    caja(loc.clara, m.L + 0.8, 0.35, 1.2, 0, H - 0.35, 0.5);
+    caja(loc.clara, m.L + 0.4, 0.3, 1.6, 0, 5.0, 0.8);
+    for (const k of Object.keys(loc)) P[k].push(...aMundo(loc[k], marco(m)));
+  }
+  if (fr) letrero(b.grupo, marco(fr), TX.texLetrero(texto, '#2b2f33', '#e8e4da', 1024, 64), Math.min(fr.L - 1, 14), 0.75, 0, 5.75, 0.08);
+  cerrar(b.grupo, P, { clara: 0xe8e3d8, base: 0x3e3b39 });
+}
+export function bolsa(mundo, pts) { bolsaComun(mundo, pts, 22, 1942, 'BOLSA DE COMERCIO DE MENDOZA'); }
+export function bolsa2(mundo, pts) { bolsaComun(mundo, pts, 15.6, 1943, 'BOLSA DE COMERCIO'); }
+
+// ------------------------------------------------------------------ Torre BUCI (BBVA)
+// Dieciséis pisos de bandas de vidrio bronce sobre un hall vidriado de doble altura, sala de máquinas
+// retirada en la azotea y el letrero del banco.
+export function torreBuci(mundo, pts0) {
+  const PB = 6, NP = 15, PISO = 3.4, H = PB + NP * PISO;
+  const b = base(mundo, pts0, H, '#cfcac0', 1979);
+  const t = TX.texTorreBuci(), mat = matFachada(t);
+  const pos = [], uv = [], nor = [];
+  for (const m of b.muros) {
+    const nb = Math.max(1, Math.round(m.L / 3)), e = 0.03;
+    const A = [m.p[0] + m.nx * e, -(m.p[1] + m.ny * e)], B = [m.q[0] + m.nx * e, -(m.q[1] + m.ny * e)];
+    for (const [y0, y1, v0, v1] of [[0, PB, 0, 1], [PB, H, 0, NP]]) {
+      for (const [Q, y, u, v] of [[A, y0, 0, v0], [B, y0, nb, v0], [B, y1, nb, v1], [A, y0, 0, v0], [B, y1, nb, v1], [A, y1, 0, v1]]) {
+        pos.push(Q[0], y, Q[1]); uv.push(u, v); nor.push(m.nx, 0, -m.ny);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  const malla = new THREE.Mesh(g, mat); malla.receiveShadow = true; b.grupo.add(malla);
+  const P = piezas();
+  let fr = null;
+  for (const m of b.muros) {
+    if (b.aCalle(m) && (!fr || m.L > fr.L)) fr = m;
+    const loc = [];
+    caja(loc, m.L + 0.3, 0.5, 0.4, 0, PB - 0.5, 0.18);
+    caja(loc, m.L + 0.2, 0.9, 0.3, 0, H, 0.12);
+    P.clara.push(...aMundo(loc, marco(m)));
+  }
+  // sala de máquinas retirada
+  let largo = b.muros[0];
+  for (const m of b.muros) if (m.L > largo.L) largo = m;
+  const Mc = new THREE.Matrix4().makeRotationY(Math.atan2(largo.uy, largo.ux)).setPosition(b.cx, 0, -b.cy);
+  const lc = [];
+  caja(lc, 14, 4.5, 9, 0, H, 0);
+  P.clara.push(...aMundo(lc, Mc));
+  if (fr) letrero(b.grupo, marco(fr), TX.texLetrero('BBVA', '#004481', '#ffffff', 512, 160), 6, 1.9, 0, H - 2.6, 0.09);
+  cerrar(b.grupo, P, { clara: 0xd8d3ca });
 }

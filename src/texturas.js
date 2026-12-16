@@ -1109,3 +1109,398 @@ export function texCorreo() {
   rect(0, 19.6, 4.2, 20.2, '#e8e6e0', 240, 190); sombra(0, 4.2, 19.6, 0.25, 0.4);
   return P.fin();
 }
+
+// Colegio Nacional Agustín Álvarez (calle Chile, frente a la Plaza Independencia): edificio escolar
+// académico de dos plantas, revoque color crema con buñas en la planta baja, ventanas de medio punto
+// abajo y rectangulares con frontis curvo arriba, pilastras, entablamento y parapeto. Módulo 4 x 11 m.
+export function texAgustinAlvarez() {
+  const P = pintorFachada(256, 704, 4, 11, 1864);
+  const { rect, sombra, ventana, tablero, xc, xa, X, Y } = P;
+  const BASE = '#e0cdb0', CLARO = '#efe4cf';
+  rect(0, 0, 4, 11, BASE, 150, 215);
+  ruido(xc, P.W, P.H, 1800, ['#d6c2a4', '#e8d7bc', '#d0bb9c'], 1, 3, 0.2, P.r);
+  // zócalo y planta baja almohadillada
+  rect(0, 0, 4, 0.8, '#a59a8a', 170, 180);
+  for (let y = 1.3; y < 5.3; y += 0.5) {
+    xc.fillStyle = 'rgba(85,68,46,0.38)'; xc.fillRect(0, Y(y) - 1, P.W, 2);
+    xa.fillStyle = 'rgb(100,100,100)'; xa.fillRect(0, Y(y) - 1, P.W, 2);
+  }
+  rect(0, 0.8, 4, 0.95, CLARO, 215, 200); sombra(0, 4, 0.8, 0.12);
+  const x0 = 1.3, x1 = 2.7, yA = 1.35, yR = 3.9;
+  rect(x0 - 0.2, yA - 0.18, x1 + 0.2, yA, CLARO, 220, 200);
+  arcoPintor(P, x0, x1, yA, yR, 0.22, { col: CLARO, alt: 215, rug: 200 });
+  arcoPintor(P, x0, x1, yA, yR, 0, { col: vidrioArco(P, yA, yR + 0.7), alt: 40, rug: 30 });
+  rect(1.97, yA, 2.03, yR + 0.7, '#f1ece2', 70, 150);
+  for (const y of [2.4, yR]) rect(x0, y - 0.03, x1, y + 0.03, '#f1ece2', 70, 150);
+  rect(1.86, yR + 0.5, 2.14, yR + 0.95, CLARO, 235, 200);
+  // imposta
+  rect(0, 5.3, 4, 5.75, CLARO, 235, 200); sombra(0, 4, 5.3, 0.25, 0.4);
+  // planta alta: pilastras con tablero y ventana con frontis curvo
+  for (const [a, b] of [[0, 0.45], [3.55, 4]]) { rect(a, 5.75, b, 9.3, CLARO, 185, 205); tablero(a + 0.07, b - 0.07, 6.1, 9.0, '#ebdfc8'); }
+  tablero(1.25, 2.75, 6.0, 6.45, '#d8c5a8');
+  rect(1.1, 6.45, 2.9, 6.6, CLARO, 220, 200);
+  ventana(1.3, 2.7, 6.6, 8.6, { cols: 2, filas: 2, piedra: CLARO, marco: '#f3efe7' });
+  rect(1.1, 8.75, 2.9, 8.95, CLARO, 235, 200);
+  xc.fillStyle = CLARO; xc.beginPath(); xc.ellipse(X(2), Y(8.95), 0.95 * P.kx, 0.4 * P.ky, 0, Math.PI, 0); xc.fill();
+  xa.fillStyle = 'rgb(230,230,230)'; xa.beginPath(); xa.ellipse(X(2), Y(8.95), 0.95 * P.kx, 0.4 * P.ky, 0, Math.PI, 0); xa.fill();
+  sombra(1.1, 2.9, 8.75, 0.15);
+  // arquitrabe, friso, cornisa y parapeto
+  rect(0, 9.3, 4, 9.6, CLARO, 200, 205); sombra(0, 4, 9.3, 0.12, 0.25);
+  rect(0, 9.6, 4, 10.05, BASE, 170, 215);
+  rect(0, 10.05, 4, 10.45, '#f3ead8', 250, 200); sombra(0, 4, 10.05, 0.3, 0.45);
+  rect(0, 10.45, 4, 11, '#dccaae', 160, 215);
+  return P.fin();
+}
+
+// Museo del Pasado Cuyano (Montevideo 544): casona de una planta de 1873, la casa más antigua del
+// centro, de estilo italianizante: revoque ocre con pilastras blancas, ventanas altas con postigos de
+// madera y rejas de hierro, guardapolvo sobre ménsulas y cornisa (la balaustrada va en geometría).
+// Módulo 3,6 x 6,8 m.
+export function texPasadoCuyano() {
+  const P = pintorFachada(256, 512, 3.6, 6.8, 1873);
+  const { rect, sombra, ventana, tablero, xc } = P;
+  const BASE = '#d9b78c', CLARO = '#f1e8d8';
+  rect(0, 0, 3.6, 6.8, BASE, 150, 220);
+  ruido(xc, P.W, P.H, 1800, ['#cfac80', '#e0c198', '#c9a577', '#d5b285'], 1, 3, 0.25, P.r);
+  rect(0, 0, 3.6, 0.6, '#9b8f80', 170, 180);
+  rect(0, 0.6, 3.6, 0.72, CLARO, 215, 200); sombra(0, 3.6, 0.6, 0.1);
+  for (const [a, b] of [[0, 0.4], [3.2, 3.6]]) { rect(a, 0.72, b, 5.2, CLARO, 185, 205); tablero(a + 0.07, b - 0.07, 1.0, 4.9, '#ebe1cf'); }
+  // ventana alta con postigos abiertos y reja
+  const x0 = 1.15, x1 = 2.45, y0 = 0.95, y1 = 4.1;
+  rect(x0 - 0.5, y0, x0 - 0.06, y1, '#5b4632', 110, 170);
+  rect(x1 + 0.06, y0, x1 + 0.5, y1, '#5b4632', 110, 170);
+  for (const xa of [x0 - 0.5, x1 + 0.06]) for (let y = y0 + 0.15; y < y1; y += 0.22) rect(xa + 0.03, y, xa + 0.41, y + 0.07, '#4a3828', 90, 170);
+  ventana(x0, x1, y0, y1, { cols: 2, filas: 3, travesano: 0.8, madera: true, piedra: CLARO });
+  for (let x = x0 + 0.1; x < x1; x += 0.16) rect(x - 0.02, y0, x + 0.02, y1, '#1e1d1b', 200, 120);
+  for (const y of [y0 + 0.25, (y0 + y1) / 2, y1 - 0.2]) rect(x0, y - 0.025, x1, y + 0.025, '#1e1d1b', 200, 120);
+  // guardapolvo sobre ménsulas
+  for (const x of [x0 - 0.15, x1]) rect(x, y1 + 0.15, x + 0.15, y1 + 0.5, CLARO, 220, 200);
+  rect(x0 - 0.3, y1 + 0.5, x1 + 0.3, y1 + 0.72, CLARO, 240, 200); sombra(x0 - 0.3, x1 + 0.3, y1 + 0.5, 0.15);
+  // cornisa y friso
+  rect(0, 5.2, 3.6, 5.45, CLARO, 205, 205);
+  rect(0, 5.45, 3.6, 5.85, BASE, 165, 220);
+  rect(0, 5.85, 3.6, 6.25, '#f4ecdf', 250, 200); sombra(0, 3.6, 5.85, 0.3, 0.45);
+  rect(0, 6.25, 3.6, 6.8, '#d4b183', 160, 220);
+  return P.fin();
+}
+
+// Teatro Mendoza (ex Cine Center, 1949, calle San Juan): frente de reminiscencias art decó, revoque
+// crema con estrías verticales, ventanas altas y angostas en bandas, puertas vidriadas con marcos de
+// bronce. Módulo 4,5 x 15,5 m (la marquesina, las aletas escalonadas y el letrero van en geometría).
+export function texTeatroMendoza() {
+  const P = pintorFachada(256, 896, 4.5, 15.5, 1949);
+  const { rect, sombra, xc, xa, xr, X, Y, ky } = P;
+  const BASE = '#e6dcc8', CLARO = '#f2ebdd';
+  rect(0, 0, 4.5, 15.5, BASE, 155, 210);
+  ruido(xc, P.W, P.H, 1600, ['#ddd2bd', '#eee6d6', '#d6cbb5'], 1, 3, 0.18, P.r);
+  // zócalo de granito y puertas vidriadas con marco de bronce
+  rect(0, 0, 4.5, 0.45, '#4c4744', 175, 110);
+  rect(0.35, 0.45, 4.15, 3.7, '#6d5a3b', 80, 90);
+  const g = xc.createLinearGradient(0, Y(3.6), 0, Y(0.5));
+  g.addColorStop(0, '#7a8894'); g.addColorStop(1, '#1b2128'); xc.fillStyle = g;
+  xc.fillRect(X(0.45), Y(3.6), X(4.05) - X(0.45), 3.1 * ky);
+  xr.fillStyle = 'rgb(0,30,0)'; xr.fillRect(X(0.45), Y(3.6), X(4.05) - X(0.45), 3.1 * ky);
+  for (const x of [1.35, 2.25, 3.15]) rect(x - 0.05, 0.45, x + 0.05, 3.7, '#8a7146', 90, 90);
+  rect(0.35, 2.75, 4.15, 2.83, '#8a7146', 90, 90);
+  rect(0, 3.7, 4.5, 4.0, CLARO, 220, 200);
+  // estrías verticales (acanaladuras) en los costados del módulo
+  for (const xs of [0.15, 0.45, 0.75, 3.75, 4.05, 4.35]) {
+    xc.fillStyle = 'rgba(90,80,62,0.35)'; xc.fillRect(X(xs) - 1.5, Y(14.2), 3, (14.2 - 4.6) * ky);
+    xa.fillStyle = 'rgb(105,105,105)'; xa.fillRect(X(xs) - 1.5, Y(14.2), 3, (14.2 - 4.6) * ky);
+  }
+  // ventanas altas y angostas, divididas en paños horizontales
+  for (const [a, b] of [[1.35, 2.05], [2.45, 3.15]]) {
+    const y0 = 5.4, y1 = 12.6;
+    rect(a - 0.1, y0 - 0.1, b + 0.1, y1 + 0.1, CLARO, 205, 200);
+    const gv = xc.createLinearGradient(0, Y(y1), 0, Y(y0));
+    gv.addColorStop(0, '#8194a2'); gv.addColorStop(0.5, '#3b4752'); gv.addColorStop(1, '#232a31');
+    xc.fillStyle = gv; xc.fillRect(X(a), Y(y1), X(b) - X(a), (y1 - y0) * ky);
+    xa.fillStyle = 'rgb(45,45,45)'; xa.fillRect(X(a), Y(y1), X(b) - X(a), (y1 - y0) * ky);
+    xr.fillStyle = 'rgb(0,30,0)'; xr.fillRect(X(a), Y(y1), X(b) - X(a), (y1 - y0) * ky);
+    for (let y = y0 + 0.6; y < y1; y += 0.6) rect(a, y - 0.03, b, y + 0.03, '#d8cfbf', 80, 150);
+    sombra(a - 0.1, b + 0.1, y1 + 0.1, 0.2, 0.3);
+  }
+  // remate escalonado con bandas horizontales
+  for (const [y, d] of [[13.4, 0], [13.9, 0.25], [14.4, 0.5]]) { rect(d, y, 4.5 - d, y + 0.22, CLARO, 235, 200); sombra(d, 4.5 - d, y, 0.12, 0.3); }
+  rect(0, 15.1, 4.5, 15.5, CLARO, 240, 200);
+  return P.fin();
+}
+
+// Espacio Contemporáneo de Arte (ex Banco de Mendoza, Carlos Agote, 1918; 9 de Julio y Gutiérrez):
+// clasicismo francés en piedra gris cálida. Basamento almohadillado con ventanales en arco y clave,
+// dos pisos altos con pilastras de orden gigante, ventana con balcón y frontis abajo y ventana
+// cuadrada arriba, entablamento con friso y ático. Módulo 4,2 x 17 m.
+export function texECA() {
+  const P = pintorFachada(256, 1024, 4.2, 17, 1918);
+  const { rect, sombra, ventana, tablero, xc, xa, X, Y, ky } = P;
+  const PIEDRA = '#d6cfc2', CLARA = '#e3ddd2';
+  rect(0, 0, 4.2, 17, PIEDRA, 150, 215);
+  ruido(xc, P.W, P.H, 2600, ['#cdc6b8', '#ddd7cb', '#c6bfb1', '#d9d2c6'], 1, 3, 0.22, P.r);
+  // basamento almohadillado: hiladas de 0,55 m con buñas profundas y juntas alternadas
+  rect(0, 0, 4.2, 0.7, '#8e8b86', 175, 160);
+  for (let y = 0.7, k = 0; y < 6.0; y += 0.55, k++) {
+    xc.fillStyle = 'rgba(70,64,55,0.5)'; xc.fillRect(0, Y(y) - 2, P.W, 3);
+    xa.fillStyle = 'rgb(80,80,80)'; xa.fillRect(0, Y(y) - 2, P.W, 3);
+    for (let x = (k % 2) * 0.7; x < 4.2; x += 1.4) { xc.fillRect(X(x) - 1, Y(y + 0.55), 2.5, 0.55 * ky); xa.fillRect(X(x) - 1, Y(y + 0.55), 2.5, 0.55 * ky); }
+  }
+  const x0 = 1.3, x1 = 2.9, yA = 1.0, yR = 4.1;
+  arcoPintor(P, x0, x1, yA, yR, 0.15, { col: CLARA, alt: 200, rug: 200 });
+  arcoPintor(P, x0, x1, yA, yR, 0, { col: vidrioArco(P, yA, yR + 0.8), alt: 40, rug: 30 });
+  for (let x = x0 + 0.13; x < x1; x += 0.2) rect(x - 0.02, yA, x + 0.02, 2.6, '#1f1f1d', 200, 120);
+  rect(x0, 2.58, x1, 2.64, '#1f1f1d', 200, 120);
+  rect(2.0, yR + 0.55, 2.2, yR + 1.05, CLARA, 240, 200);
+  xc.fillStyle = CLARA; xc.beginPath(); xc.moveTo(X(1.88), Y(yR + 1.1)); xc.lineTo(X(2.32), Y(yR + 1.1)); xc.lineTo(X(2.2), Y(yR + 0.55)); xc.lineTo(X(2.0), Y(yR + 0.55)); xc.fill();
+  // cordón sobre el basamento
+  rect(0, 6.0, 4.2, 6.45, CLARA, 235, 200); sombra(0, 4.2, 6.0, 0.25, 0.45);
+  // pilastras de orden gigante en los bordes, con capitel
+  for (const [a, b] of [[0, 0.5], [3.7, 4.2]]) {
+    rect(a, 6.45, b, 13.7, CLARA, 190, 205);
+    tablero(a + 0.08, b - 0.08, 6.8, 13.0, '#ddd6ca');
+    rect(a - 0.05, 13.2, b + 0.05, 13.7, '#e8e3d9', 225, 200);
+  }
+  // piso 1: ventana balconera con frontis triangular sobre ménsulas
+  ventana(1.4, 2.8, 6.9, 9.7, { cols: 2, filas: 3, travesano: 0.78, piedra: CLARA, marco: '#efece6' });
+  rect(1.15, 9.9, 3.05, 10.1, CLARA, 235, 200);
+  xc.fillStyle = CLARA; xc.beginPath(); xc.moveTo(X(1.1), Y(10.1)); xc.lineTo(X(3.1), Y(10.1)); xc.lineTo(X(2.1), Y(10.65)); xc.fill();
+  xa.fillStyle = 'rgb(235,235,235)'; xa.beginPath(); xa.moveTo(X(1.1), Y(10.1)); xa.lineTo(X(3.1), Y(10.1)); xa.lineTo(X(2.1), Y(10.65)); xa.fill();
+  sombra(1.15, 3.05, 9.9, 0.15);
+  // piso 2: ventana cuadrada con marco y guirnalda
+  ventana(1.5, 2.7, 11.2, 12.8, { cols: 2, filas: 1, travesano: 0.99, piedra: CLARA, marco: '#efece6' });
+  tablero(1.5, 2.7, 10.85, 11.1, '#d1cabd');
+  // entablamento: arquitrabe, friso con triglifos sencillos y cornisa
+  rect(0, 13.7, 4.2, 14.1, CLARA, 205, 205); sombra(0, 4.2, 13.7, 0.15, 0.3);
+  rect(0, 14.1, 4.2, 14.8, PIEDRA, 170, 215);
+  for (let x = 0.3; x < 4.1; x += 0.7) rect(x, 14.15, x + 0.22, 14.75, '#cfc8ba', 140, 210);
+  rect(0, 14.8, 4.2, 15.35, '#ebe6dd', 250, 200); sombra(0, 4.2, 14.8, 0.35, 0.5);
+  // ático
+  rect(0, 15.35, 4.2, 17, '#d2cbbd', 160, 215);
+  tablero(0.6, 3.6, 15.6, 16.6, '#cdc6b8');
+  return P.fin();
+}
+
+// Reja de hierro forjado (barrotes con lanzas), con transparencia
+let _reja = null;
+export function texReja() {
+  if (_reja) return _reja;
+  const [c, x] = lienzo(128, 128);
+  x.clearRect(0, 0, 128, 128);
+  x.fillStyle = '#1d1e1c';
+  for (let i = 0; i < 8; i++) {
+    const cx = i * 16 + 8;
+    x.fillRect(cx - 1.5, 8, 3, 120);
+    x.beginPath(); x.moveTo(cx - 4, 10); x.lineTo(cx, 0); x.lineTo(cx + 4, 10); x.fill();
+  }
+  x.fillRect(0, 18, 128, 4); x.fillRect(0, 112, 128, 5);
+  _reja = tex(c, { aniso: 4 });
+  return _reja;
+}
+
+// Esfera de reloj monumental (números romanos, agujas marcando las seis menos diez)
+export function texReloj() {
+  const [c, x] = lienzo(256, 256);
+  x.fillStyle = '#efe9dc'; x.beginPath(); x.arc(128, 128, 126, 0, Math.PI * 2); x.fill();
+  x.strokeStyle = '#2a2622'; x.lineWidth = 6; x.beginPath(); x.arc(128, 128, 118, 0, Math.PI * 2); x.stroke();
+  x.fillStyle = '#2a2622'; x.font = 'bold 30px Georgia, serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  const R = ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 - Math.PI / 2;
+    x.fillText(R[i], 128 + Math.cos(a) * 92, 128 + Math.sin(a) * 92);
+  }
+  const aguja = (a, l, w) => { x.lineWidth = w; x.beginPath(); x.moveTo(128, 128); x.lineTo(128 + Math.cos(a) * l, 128 + Math.sin(a) * l); x.stroke(); };
+  aguja((-10 / 60) * Math.PI * 2 - Math.PI / 2, 95, 5);
+  aguja(((5 + 50 / 60) / 12) * Math.PI * 2 - Math.PI / 2, 62, 8);
+  x.beginPath(); x.arc(128, 128, 8, 0, Math.PI * 2); x.fill();
+  return tex(c, { repeat: false, aniso: 4 });
+}
+
+// Letrero de letras corpóreas sobre fondo (para marquesinas)
+export function texLetrero(texto, fondo, tinta, ancho = 1024, alto = 128) {
+  const [c, x] = lienzo(ancho, alto);
+  x.fillStyle = fondo; x.fillRect(0, 0, ancho, alto);
+  x.font = `800 ${Math.round(alto * 0.62)}px 'Arial Narrow', Arial, Helvetica, sans-serif`;
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.letterSpacing = `${Math.round(alto * 0.12)}px`;
+  x.fillStyle = 'rgba(0,0,0,0.35)'; x.fillText(texto, ancho / 2 + 3, alto / 2 + 4);
+  x.fillStyle = tinta; x.fillText(texto, ancho / 2, alto / 2);
+  return tex(c, { repeat: false, aniso: 8 });
+}
+
+// Ex Banco Hipotecario Nacional (España y Gutiérrez, frente a la plaza San Martín; Estanislao Pirovano,
+// 1934; hoy Secretaría de Cultura): neoplateresco en piedra dorada. Basamento almohadillado con
+// ventanales en arco y rejas, ventanas de los pisos altos con marcos labrados de columnillas y
+// cresterías, friso de medallones y cornisa (la crestería del remate va en geometría). Módulo 4 x 16 m.
+export function texHipotecario() {
+  const P = pintorFachada(256, 1024, 4, 16, 1934);
+  const { rect, sombra, ventana, xc, xa, X, Y, kx, ky } = P;
+  const PIEDRA = '#d2b98f', LABRA = '#e0caa2', OSCURA = '#b39a70';
+  rect(0, 0, 4, 16, PIEDRA, 150, 215);
+  ruido(xc, P.W, P.H, 3000, ['#c9ae83', '#dcc49b', '#c2a77c', '#d6bd93'], 1, 3, 0.25, P.r);
+  // labrado menudo: puntos y hojas en relieve dentro de un rectángulo
+  const labrado = (x0, y0, x1, y1, n = 60) => {
+    rect(x0, y0, x1, y1, LABRA, 200, 205);
+    for (let i = 0; i < n; i++) {
+      const x = x0 + P.r() * (x1 - x0), y = y0 + P.r() * (y1 - y0), r = 0.03 + P.r() * 0.05;
+      xc.fillStyle = P.r() < 0.5 ? 'rgba(110,85,50,0.45)' : 'rgba(255,240,210,0.5)';
+      xc.beginPath(); xc.ellipse(X(x), Y(y), r * kx, r * ky * 1.6, P.r() * 3, 0, Math.PI * 2); xc.fill();
+      const v = (150 + P.r() * 90) | 0; xa.fillStyle = `rgb(${v},${v},${v})`;
+      xa.beginPath(); xa.ellipse(X(x), Y(y), r * kx, r * ky * 1.6, 0, 0, Math.PI * 2); xa.fill();
+    }
+  };
+  // zócalo y basamento almohadillado
+  rect(0, 0, 4, 1.0, '#7d746a', 175, 150);
+  for (let y = 1.0, k = 0; y < 6.0; y += 0.5, k++) {
+    xc.fillStyle = 'rgba(80,62,38,0.45)'; xc.fillRect(0, Y(y) - 1.5, P.W, 2.5);
+    xa.fillStyle = 'rgb(95,95,95)'; xa.fillRect(0, Y(y) - 1.5, P.W, 2.5);
+    for (let x = (k % 2) * 0.5; x < 4; x += 1.0) xc.fillRect(X(x) - 1, Y(y + 0.5), 2, 0.5 * ky);
+  }
+  const x0 = 1.25, x1 = 2.75, yA = 1.4, yR = 4.3;
+  arcoPintor(P, x0, x1, yA, yR, 0.3, { col: LABRA, alt: 215, rug: 200 });
+  arcoPintor(P, x0, x1, yA, yR, 0.12, { col: OSCURA, alt: 170, rug: 205 });
+  arcoPintor(P, x0, x1, yA, yR, 0, { col: vidrioArco(P, yA, yR + 0.75), alt: 40, rug: 30 });
+  for (let x = x0 + 0.12; x < x1; x += 0.17) rect(x - 0.02, yA, x + 0.02, yR + 0.4, '#1d1c1a', 200, 120);
+  rect(x0, 3.0, x1, 3.06, '#1d1c1a', 200, 120);
+  labrado(1.85, yR + 0.8, 2.15, yR + 1.3, 10);
+  // imposta labrada
+  labrado(0, 6.0, 4, 6.45, 70); sombra(0, 4, 6.0, 0.25, 0.45);
+  // piso 1: ventana con marco de columnillas abalaustradas, entablamento y crestería con medallón
+  ventana(1.35, 2.65, 7.0, 9.9, { cols: 2, filas: 3, travesano: 0.78, madera: true });
+  for (const x of [1.0, 2.75]) { labrado(x, 6.8, x + 0.25, 10.2, 24); rect(x - 0.03, 6.8, x + 0.28, 6.95, LABRA, 220, 200); }
+  labrado(0.95, 10.2, 3.05, 10.6, 30); sombra(0.95, 3.05, 10.2, 0.15);
+  xc.fillStyle = LABRA; xc.beginPath(); xc.moveTo(X(1.2), Y(10.6)); xc.quadraticCurveTo(X(2), Y(11.6), X(2.8), Y(10.6)); xc.fill();
+  xa.fillStyle = 'rgb(225,225,225)'; xa.beginPath(); xa.moveTo(X(1.2), Y(10.6)); xa.quadraticCurveTo(X(2), Y(11.6), X(2.8), Y(10.6)); xa.fill();
+  xc.fillStyle = OSCURA; xc.beginPath(); xc.arc(X(2), Y(10.95), 0.18 * kx, 0, Math.PI * 2); xc.fill();
+  // piso 2: ventana menor con marco labrado
+  ventana(1.45, 2.55, 11.9, 13.6, { cols: 2, filas: 2, travesano: 0.99, madera: true });
+  labrado(1.25, 11.75, 2.75, 11.9, 14); labrado(1.25, 13.6, 2.75, 13.8, 14);
+  for (const x of [1.25, 2.55]) labrado(x, 11.9, x + 0.2, 13.6, 10);
+  // friso de medallones, cornisa y antepecho
+  rect(0, 14.1, 4, 14.95, OSCURA, 170, 215);
+  for (const x of [1.0, 3.0]) { xc.fillStyle = LABRA; xc.beginPath(); xc.arc(X(x), Y(14.52), 0.3 * kx, 0, Math.PI * 2); xc.fill(); labrado(x - 0.18, 14.35, x + 0.18, 14.7, 8); }
+  labrado(1.6, 14.3, 2.4, 14.75, 16);
+  rect(0, 14.95, 4, 15.4, '#e6d2ae', 250, 200); sombra(0, 4, 14.95, 0.35, 0.5);
+  rect(0, 15.4, 4, 16, PIEDRA, 160, 215);
+  return P.fin();
+}
+
+// Bolsa de Comercio de Mendoza (Peatonal Sarmiento y España): edificio moderno de oficinas con planta
+// baja vidriada entre pilares de granito y pisos con ventanas corridas, parasoles verticales de aluminio
+// y antepechos de travertino. Módulo 3,6 x 22 m.
+export function texBolsa() {
+  const P = pintorFachada(256, 1024, 3.6, 22, 1942);
+  const { rect, sombra, xc, xa, xr, X, Y, ky } = P;
+  const TRAV = '#d9d2c3';
+  rect(0, 0, 3.6, 22, TRAV, 150, 200);
+  ruido(xc, P.W, P.H, 2200, ['#d0c8b8', '#e2dccf', '#cbc2b0'], 1, 3, 0.2, P.r);
+  // planta baja: pilares de granito oscuro y vidrio
+  rect(0, 0, 0.5, 5.0, '#3e3b39', 190, 110); rect(3.1, 0, 3.6, 5.0, '#3e3b39', 190, 110);
+  const g = xc.createLinearGradient(0, Y(4.6), 0, Y(0.2));
+  g.addColorStop(0, '#7b8a97'); g.addColorStop(1, '#1b2128'); xc.fillStyle = g;
+  xc.fillRect(X(0.5), Y(4.6), X(3.1) - X(0.5), 4.4 * ky);
+  xr.fillStyle = 'rgb(0,30,0)'; xr.fillRect(X(0.5), Y(4.6), X(3.1) - X(0.5), 4.4 * ky);
+  for (const x of [1.36, 2.24]) rect(x - 0.03, 0.2, x + 0.03, 4.6, '#9aa0a4', 90, 90);
+  rect(0.5, 4.6, 3.1, 5.0, '#6f7478', 120, 100);
+  rect(0, 5.0, 3.6, 5.6, '#e4ded2', 230, 190); sombra(0, 3.6, 5.0, 0.2, 0.4);
+  // cinco pisos de oficinas
+  for (let k = 0; k < 5; k++) {
+    const y0 = 5.6 + k * 3.2, yv = y0 + 0.9, yv1 = y0 + 3.0;
+    const gv = xc.createLinearGradient(0, Y(yv1), 0, Y(yv));
+    gv.addColorStop(0, '#8698a6'); gv.addColorStop(0.5, '#3c4955'); gv.addColorStop(1, '#232a31');
+    xc.fillStyle = gv; xc.fillRect(X(0), Y(yv1), P.W, (yv1 - yv) * ky);
+    xa.fillStyle = 'rgb(50,50,50)'; xa.fillRect(X(0), Y(yv1), P.W, (yv1 - yv) * ky);
+    xr.fillStyle = 'rgb(0,30,0)'; xr.fillRect(X(0), Y(yv1), P.W, (yv1 - yv) * ky);
+    for (const x of [0.6, 1.8, 3.0]) rect(x - 0.03, yv, x + 0.03, yv1, '#a7adb1', 90, 90);
+    sombra(0, 3.6, yv1, 0.15, 0.3);
+  }
+  // parasoles verticales en el borde del módulo
+  for (const x of [0, 3.6]) { rect(x - 0.12, 5.6, x + 0.12, 21.6, '#b9bec1', 235, 80); }
+  rect(0, 21.6, 3.6, 22, '#e8e3d8', 240, 190);
+  return P.fin();
+}
+
+// Torre BUCI (España 1340, hoy BBVA; 1979–1990): dieciséis pisos de bandas horizontales de vidrio
+// bronce y antepechos de hormigón claro. Módulo de un piso, 3 x 3,4 m, que se repite en altura.
+export function texTorreBuci() {
+  const P = pintorFachada(128, 128, 3, 3.4, 1979);
+  const { rect, xc, xa, xr, X, Y, ky } = P;
+  rect(0, 0, 3, 3.4, '#bdb5a6', 165, 200);
+  ruido(xc, P.W, P.H, 300, ['#b3ab9c', '#c7c0b2'], 1, 2, 0.2, P.r);
+  const y0 = 1.05, y1 = 3.15;
+  const g = xc.createLinearGradient(0, Y(y1), 0, Y(y0));
+  g.addColorStop(0, '#9a8466'); g.addColorStop(0.5, '#5f4f3d'); g.addColorStop(1, '#3a3027');
+  xc.fillStyle = g; xc.fillRect(0, Y(y1), P.W, (y1 - y0) * ky);
+  xa.fillStyle = 'rgb(55,55,55)'; xa.fillRect(0, Y(y1), P.W, (y1 - y0) * ky);
+  xr.fillStyle = 'rgb(0,25,0)'; xr.fillRect(0, Y(y1), P.W, (y1 - y0) * ky);
+  for (const x of [0.04, 1.5]) rect(x - 0.04, y0, x + 0.04, y1, '#2a2622', 80, 80);
+  rect(0, y0 - 0.05, 3, y0 + 0.02, '#a8a296', 200, 150);
+  const t = P.fin(4);
+  for (const k of ['color', 'alto', 'rug']) t[k].wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+// ------------------------------------------------------------------ plazas
+// Azulejo sevillano (Plaza España): módulo de 4×2 azulejos de 15 cm con estrella, cenefa amarilla y fondo blanco esmaltado.
+let _azulejo = null;
+export function texAzulejoSevillano() {
+  if (_azulejo) return _azulejo;
+  const S = 64, [c, x] = lienzo(S * 4, S * 2);
+  const r = rng(41);
+  for (let j = 0; j < 2; j++) for (let i = 0; i < 4; i++) {
+    const ox = i * S, oy = j * S;
+    x.fillStyle = (i + j) % 2 ? '#f4eedc' : '#e8b62c'; x.fillRect(ox, oy, S, S);
+    // estrella de ocho puntas azul cobalto con centro amarillo
+    x.save(); x.translate(ox + S / 2, oy + S / 2);
+    x.fillStyle = '#183f95';
+    for (const a of [0, Math.PI / 4]) { x.save(); x.rotate(a); x.fillRect(-S * 0.27, -S * 0.27, S * 0.54, S * 0.54); x.restore(); }
+    x.fillStyle = (i + j) % 2 ? '#e8b62c' : '#f4eedc'; x.beginPath(); x.arc(0, 0, S * 0.17, 0, 6.29); x.fill();
+    x.fillStyle = '#c8541f'; x.beginPath(); x.arc(0, 0, S * 0.07, 0, 6.29); x.fill();
+    x.restore();
+    // cuartos de flor en las esquinas (al juntarse forman otra flor)
+    x.fillStyle = '#2f8a4a';
+    for (const [qx, qy] of [[0, 0], [S, 0], [0, S], [S, S]]) { x.beginPath(); x.arc(ox + qx, oy + qy, S * 0.16, 0, 6.29); x.fill(); }
+    x.fillStyle = '#e9b430';
+    for (const [qx, qy] of [[0, 0], [S, 0], [0, S], [S, S]]) { x.beginPath(); x.arc(ox + qx, oy + qy, S * 0.07, 0, 6.29); x.fill(); }
+    // junta
+    x.strokeStyle = 'rgba(120,110,95,0.7)'; x.lineWidth = 2; x.strokeRect(ox + 1, oy + 1, S - 2, S - 2);
+  }
+  _azulejo = tex(c);
+  return _azulejo;
+}
+
+// Venecitas de la fuente de Plaza Chile: franjas azul, blanca y roja (los colores de la bandera chilena).
+let _venecitas = null;
+export function texVenecitasChile() {
+  if (_venecitas) return _venecitas;
+  const W = 256, H = 64, [c, x] = lienzo(W, H);
+  const r = rng(53), t = 8;
+  for (let j = 0; j < H / t; j++) for (let i = 0; i < W / t; i++) {
+    const banda = j < 3 ? ['#1d3f9a', '#2450b0', '#17357f'] : j < 5 ? ['#f4f3ee', '#e6e6e0', '#fbfbf7'] : ['#c8202b', '#b2161f', '#d83a3a'];
+    x.fillStyle = banda[(r() * 3) | 0]; x.fillRect(i * t + 0.6, j * t + 0.6, t - 1.2, t - 1.2);
+  }
+  // estrella blanca cada tanto sobre lo azul
+  x.fillStyle = '#ffffff';
+  for (let k = 0; k < 4; k++) {
+    const cx = 32 + k * 64, cy = 12;
+    x.beginPath();
+    for (let p = 0; p < 10; p++) { const a = -Math.PI / 2 + (p * Math.PI) / 5, rr = p % 2 ? 4 : 10; p ? x.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr) : x.moveTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); }
+    x.fill();
+  }
+  _venecitas = tex(c);
+  return _venecitas;
+}
+
+// Hoja de palmera (fénix): raquis central con folíolos en V, transparente alrededor.
+export function texFronda() {
+  const W = 64, H = 256, [c, x] = lienzo(W, H);
+  const r = rng(23);
+  x.clearRect(0, 0, W, H);
+  for (let y = 6; y < H - 4; y += 3) {
+    const t = y / H, L = (W / 2 - 3) * Math.sin(Math.min(1, t * 1.15) * Math.PI) ** 0.6;
+    const g = 70 + r() * 40;
+    x.strokeStyle = `rgb(${(g * 0.55) | 0},${(g + 25) | 0},${(g * 0.35) | 0})`;
+    x.lineWidth = 2;
+    for (const s of [-1, 1]) { x.beginPath(); x.moveTo(W / 2, y); x.lineTo(W / 2 + s * L, y + L * 0.55); x.stroke(); }
+  }
+  x.strokeStyle = '#6d6a3a'; x.lineWidth = 3; x.beginPath(); x.moveTo(W / 2, 0); x.lineTo(W / 2, H); x.stroke();
+  const t = tex(c, { repeat: false });
+  return t;
+}
