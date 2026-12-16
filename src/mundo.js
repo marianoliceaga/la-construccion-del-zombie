@@ -561,9 +561,13 @@ export class Escenario {
       const pts = [];
       for (let i = 0; i < lm.p.length; i += 2) pts.push([lm.p[i], lm.p[i + 1]]);
       if (pts.length > 2 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1]) pts.pop();
-      const h = lm.k === 'teatro' ? 15 : 13;
-      lote(pts, h, 6, lm.k === 'teatro' ? '#efe4cc' : '#d9d2c2', lm.k === 'teatro' ? 11 : 13, null);
-      this.columnas(pts, h);
+      if (lm.k === 'legislatura') {
+        lote(pts, 12, 6, '#d9d0bd', 13, null);
+        this.legislatura(pts);
+        continue;
+      }
+      lote(pts, 15, 6, '#efe4cc', 11, null);
+      this.columnas(pts, 15);
     }
 
     for (const [c, b] of porChunk) {
@@ -634,6 +638,171 @@ export class Escenario {
     // colisión de las columnas y escalinata
     const ang = Math.atan2(uy, ux);
     this.m2.agregarBajo(ex + nx * 3.2, ey + ny * 3.2, ang, (ancho + 3) / 2, 1.5, 0.6);
+  }
+
+  // Legislatura de Mendoza (esquina de Peatonal Sarmiento y Patricias Mendocinas), como se la ve hoy:
+  // fachada continua símil piedra de la reforma de los años 40, con ingreso por la peatonal bajo un
+  // frontis liso con el escudo provincial sostenido por cuatro columnas de fuste liso y capitel jónico,
+  // ventanas separadas por machones, cornisa, zócalo alto y bow windows en los extremos.
+  legislatura(pts0) {
+    const H = 12;
+    let pts = pts0, a2 = 0;
+    for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; a2 += p[0] * q[1] - q[0] * p[1]; }
+    if (a2 < 0) pts = pts.slice().reverse();
+    const tx = TX.texLegislatura();
+    const mFach = new THREE.MeshStandardMaterial({ map: tx.color, bumpMap: tx.alto, bumpScale: 1.4, roughnessMap: tx.rug, roughness: 1 });
+    const mPiedra = new THREE.MeshStandardMaterial({ color: 0xe4dccb, roughness: 0.82 });
+    const mGranito = new THREE.MeshStandardMaterial({ color: 0x8e8880, roughness: 0.55 });
+    const mVidrio = new THREE.MeshStandardMaterial({ map: tx.bow, roughness: 0.15, metalness: 0.2 });
+    const mMadera = new THREE.MeshStandardMaterial({ color: 0x4a3222, roughness: 0.55 });
+    const calle = (t) => t === T.VEREDA || t === T.ASFALTO || t === T.ACEQUIA;
+    // revestimiento de los muros (apenas por fuera del volumen del lote)
+    const pos = [], uv = [], nor = [];
+    let frente = null, dmin = Infinity;
+    const aLaCalle = [];
+    let cx = 0, cy = 0;
+    for (const p of pts) { cx += p[0]; cy += p[1]; }
+    cx /= pts.length; cy /= pts.length;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i], q = pts[(i + 1) % pts.length];
+      const L = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      if (L < 0.5) continue;
+      const ux = (q[0] - p[0]) / L, uy = (q[1] - p[1]) / L;
+      const nx = uy, ny = -ux;
+      const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
+      const aCalle = calle(this.m2.tipo(mx + nx * 3, my + ny * 3));
+      // el frente va sobre la Peatonal Sarmiento
+      const d = Math.hypot(mx - 236, my + 50);
+      if (aCalle && L > 16 && d < dmin) { dmin = d; frente = { p, q, L, ux, uy, nx, ny, mx, my }; }
+      if (aCalle) aLaCalle.push({ L, ux, uy, nx, ny, mx, my });
+      const nb = Math.max(1, Math.round(L / 3.6));
+      const e = 0.03;
+      const A = [p[0] + nx * e, -(p[1] + ny * e)], B = [q[0] + nx * e, -(q[1] + ny * e)];
+      // las medianeras van lisas (se toma una franja de machón del módulo)
+      const u0 = aCalle ? 0 : 0.04, u1 = aCalle ? nb : 0.04;
+      const vs = [[A, 0, u0], [B, 0, u1], [B, H, u1], [A, 0, u0], [B, H, u1], [A, H, u0]];
+      for (const [P, y, u] of vs) { pos.push(P[0], y, P[1]); uv.push(u, y / H); nor.push(nx, 0, -ny); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    const muros = new THREE.Mesh(g, mFach);
+    muros.receiveShadow = true;
+    const grupo = this.chunk(cx, cy).grupo;
+    grupo.add(muros);
+    const piedra = [], granito = [], vidrio = [], madera = [];
+    // marco local de un muro: X a lo largo, Y arriba, Z hacia la calle; origen al pie del muro
+    const marco = ({ ux, uy, nx, ny, mx, my }) => new THREE.Matrix4().makeBasis(
+      new THREE.Vector3(ux, 0, -uy), new THREE.Vector3(0, 1, 0), new THREE.Vector3(nx, 0, -ny),
+    ).setPosition(mx, 0, -my);
+    const caja = (arr, w, h, d, x, y, z) => { const b = new THREE.BoxGeometry(w, h, d); b.translate(x, y + h / 2, z); arr.push(b); return b; };
+    // cornisa y zócalo con volumen en todos los muros a la calle
+    for (const m of aLaCalle) {
+      const Mm = marco(m);
+      caja(piedra, m.L + 0.5, 0.4, 0.45, 0, 11.1, 0.2).applyMatrix4(Mm);
+      caja(granito, m.L + 0.24, 1.5, 0.12, 0, 0, 0.06).applyMatrix4(Mm);
+    }
+    if (!frente) return;
+    const { L, ux, uy, nx, ny, mx, my } = frente;
+    const M = marco(frente);
+    const Minv = M.clone().invert();
+    // lo de los muros ya está en coordenadas del mundo: llevarlo al marco del frente
+    for (const b of [...piedra, ...granito]) b.applyMatrix4(Minv);
+    // ---- pórtico
+    const sep = 3.4, nC = 4, ancho = sep * (nC - 1), ZC = 2.4, Y0 = 0.9;
+    // escalinata y basamento
+    for (let k = 0; k < 3; k++) { const dk = ZC + 1.6 + (2 - k) * 0.45; caja(granito, ancho + 3.4, 0.3, dk, 0, k * 0.3, dk / 2); }
+    for (let k = 0; k < nC; k++) {
+      const x = -ancho / 2 + k * sep;
+      caja(piedra, 1.05, 0.25, 1.05, x, Y0, ZC);
+      const toro = new THREE.TorusGeometry(0.44, 0.1, 8, 20); toro.rotateX(PI / 2); toro.translate(x, Y0 + 0.33, ZC); piedra.push(toro);
+      const fuste = new THREE.CylinderGeometry(0.36, 0.44, 8.0, 20); fuste.translate(x, Y0 + 0.35 + 4.0, ZC); piedra.push(fuste);
+      const equino = new THREE.CylinderGeometry(0.47, 0.38, 0.22, 20); equino.translate(x, Y0 + 8.46, ZC); piedra.push(equino);
+      // volutas jónicas a los costados del capitel
+      for (const lado of [-1, 1]) {
+        const vol = new THREE.CylinderGeometry(0.2, 0.2, 0.95, 14); vol.rotateX(PI / 2); vol.translate(x + lado * 0.45, Y0 + 8.45, ZC); piedra.push(vol);
+      }
+      caja(piedra, 1.1, 0.16, 1.1, x, Y0 + 8.62, ZC);
+      // colisión de cada columna
+      const wx = mx + ux * x + nx * ZC, wy = my + uy * x + ny * ZC;
+      this.m2.agregarBajo(wx, wy, Math.atan2(uy, ux), 0.5, 0.5, 10);
+    }
+    // arquitrabe, friso y cornisa del pórtico
+    const yE = Y0 + 8.78;
+    caja(piedra, ancho + 1.6, 0.8, ZC + 0.6, 0, yE, (ZC + 0.6) / 2);
+    caja(piedra, ancho + 1.6, 0.55, ZC + 0.5, 0, yE + 0.8, (ZC + 0.5) / 2);
+    caja(piedra, ancho + 2.2, 0.38, ZC + 0.95, 0, yE + 1.35, (ZC + 0.95) / 2);
+    // frontis triangular liso
+    const yF = yE + 1.73, bF = (ancho + 2.2) / 2, hF = 2.5;
+    {
+      const t = new THREE.Shape();
+      t.moveTo(-bF, 0); t.lineTo(bF, 0); t.lineTo(0, hF); t.closePath();
+      const tri = new THREE.ExtrudeGeometry(t, { depth: ZC + 0.6, bevelEnabled: false });
+      tri.translate(0, yF, 0); piedra.push(tri);
+      // cornisas inclinadas
+      const ang = Math.atan2(hF, bF), lr = Math.hypot(bF, hF) + 0.4;
+      for (const lado of [-1, 1]) {
+        const b = new THREE.BoxGeometry(lr, 0.32, ZC + 0.95);
+        b.translate(0, 0.16, 0); b.rotateZ(-lado * ang);
+        b.translate(lado * bF / 2, yF + hF / 2 - 0.02, (ZC + 0.95) / 2);
+        piedra.push(b);
+      }
+    }
+    // puerta principal de madera con su marco
+    caja(piedra, 3.2, 5.3, 0.25, 0, Y0, 0.12);
+    caja(madera, 2.5, 4.8, 0.32, 0, Y0, 0.12);
+    // bow windows en los extremos del frente, en la planta alta
+    for (const lado of [-1, 1]) {
+      const x = lado * (L / 2 - 2.1);
+      // medio hexágono: tres paños de vidrio hacia la calle
+      const bow = new THREE.CylinderGeometry(1.4, 1.4, 3.3, 3, 1, true, -PI / 2, PI);
+      bow.scale(1, 1, 0.62); bow.translate(x, 6.55 + 1.65, 0); vidrio.push(bow);
+      for (const [y, h] of [[6.3, 0.25], [9.85, 0.35]]) {
+        const losa = new THREE.CylinderGeometry(1.55, 1.55, h, 3, 1, false, -PI / 2, PI);
+        losa.scale(1, 1, 0.66); losa.translate(x, y + h / 2, 0); piedra.push(losa);
+      }
+      // ménsula
+      const mn = new THREE.CylinderGeometry(1.1, 0.25, 0.9, 3, 1, false, -PI / 2, PI);
+      mn.scale(1, 1, 0.6); mn.translate(x, 5.85, 0); piedra.push(mn);
+    }
+    // escudo provincial en el tímpano
+    const escudo = new THREE.Group();
+    {
+      const oval = (a0, a1) => {
+        const s = new THREE.Shape(); s.moveTo(0, 0);
+        for (let i = 0; i <= 24; i++) { const a = a0 + ((a1 - a0) * i) / 24; s.lineTo(Math.cos(a) * 0.62, Math.sin(a) * 0.8); }
+        s.closePath();
+        return new THREE.ExtrudeGeometry(s, { depth: 0.12, bevelEnabled: false });
+      };
+      escudo.add(new THREE.Mesh(oval(0, PI), new THREE.MeshStandardMaterial({ color: 0x4f9ee0, roughness: 0.5 })));
+      escudo.add(new THREE.Mesh(oval(PI, PI * 2), new THREE.MeshStandardMaterial({ color: 0xf2f0ea, roughness: 0.5 })));
+      const oro = new THREE.MeshStandardMaterial({ color: 0xc99a3a, roughness: 0.35, metalness: 0.7 });
+      const aro = new THREE.TorusGeometry(1, 0.07, 6, 32); aro.scale(0.68, 0.86, 1); aro.translate(0, 0, 0.1);
+      escudo.add(new THREE.Mesh(aro, oro));
+      const laurel = new THREE.TorusGeometry(1, 0.1, 6, 32, PI * 1.5); laurel.rotateZ(-PI * 1.25); laurel.scale(0.85, 1.0, 1); laurel.translate(0, 0, 0.06);
+      escudo.add(new THREE.Mesh(laurel, new THREE.MeshStandardMaterial({ color: 0x5a7a3a, roughness: 0.5, metalness: 0.2 })));
+      const sol = new THREE.CircleGeometry(0.32, 16, 0, PI); sol.translate(0, 0.95, 0.12);
+      escudo.add(new THREE.Mesh(sol, oro));
+      const manos = new THREE.CapsuleGeometry(0.06, 0.7, 3, 8); manos.rotateZ(PI / 2); manos.translate(0, 0.05, 0.16);
+      escudo.add(new THREE.Mesh(manos, new THREE.MeshStandardMaterial({ color: 0xe8c9a5, roughness: 0.7 })));
+      escudo.position.set(0, yF + 1.05, ZC + 0.62);
+    }
+    // armar
+    const local = new THREE.Group();
+    const juntar = (arr, mat, sombra = true) => {
+      if (!arr.length) return;
+      const m = new THREE.Mesh(mergeGeometries(arr.map((x) => (x.index ? x.toNonIndexed() : x)).map((x) => { if (mat !== mVidrio) x.deleteAttribute('uv'); return x; })), mat);
+      m.castShadow = sombra; m.receiveShadow = true;
+      local.add(m);
+    };
+    juntar(piedra, mPiedra); juntar(granito, mGranito); juntar(vidrio, mVidrio); juntar(madera, mMadera);
+    local.add(escudo);
+    local.applyMatrix4(M);
+    grupo.add(local);
+    // escalinata
+    const dE = (ZC + 2.5) / 2;
+    this.m2.agregarBajo(mx + nx * dE, my + ny * dE, Math.atan2(uy, ux), (ancho + 3.4) / 2, dE, 0.6);
   }
 
   // ------------------------------------------------------------------ plátanos

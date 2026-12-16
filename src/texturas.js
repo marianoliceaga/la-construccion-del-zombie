@@ -466,3 +466,119 @@ export function lienzoMosaico() {
   x.fillStyle = g; x.fillRect(0, 0, W, H);
   return c;
 }
+
+// Fachada de la Legislatura de Mendoza (Peatonal Sarmiento y Patricias Mendocinas): un módulo de
+// 3,6 m de ancho por 12 m de alto con revestimiento símil piedra, zócalo alto de granito, ventanas
+// altas separadas por machones, imposta entre pisos, frontis sobre las ventanas altas y cornisa.
+// Devuelve color, relieve (bump) y rugosidad.
+export function texLegislatura() {
+  const W = 256, H = 768, BW = 3.6, BH = 12;
+  const kx = W / BW, ky = H / BH;
+  const X = (m) => m * kx, Y = (m) => (BH - m) * ky;
+  const capas = ['c', 'a', 'r'].map(() => lienzo(W, H));
+  const [[cC, xc], [cA, xa], [cR, xr]] = capas;
+  const r = rng(1896);
+  // rect en metros sobre las tres capas: color, altura (0..255) y rugosidad (0..255)
+  const rect = (x0, y0, x1, y1, col, alt, rug) => {
+    const px = X(x0), py = Y(y1), pw = X(x1) - X(x0), ph = Y(y0) - Y(y1);
+    if (col) { xc.fillStyle = col; xc.fillRect(px, py, pw, ph); }
+    if (alt != null) { xa.fillStyle = `rgb(${alt},${alt},${alt})`; xa.fillRect(px, py, pw, ph); }
+    if (rug != null) { xr.fillStyle = `rgb(0,${rug},0)`; xr.fillRect(px, py, pw, ph); }
+  };
+  const PIEDRA = '#d9d0bd', CLARA = '#e6dfcf', SOMBRA = 'rgba(70,60,45,0.35)';
+  // muro símil piedra con sillares
+  rect(0, 0, BW, BH, PIEDRA, 150, 225);
+  ruido(xc, W, H, 2600, ['#cfc5b1', '#e3dbca', '#c9bfaa', '#ddd5c4'], 1, 3, 0.22, r);
+  for (let y = 1.5; y < 11; y += 0.6) {
+    xc.fillStyle = 'rgba(90,80,64,0.28)'; xc.fillRect(0, Y(y) - 1, W, 1.5);
+    xa.fillStyle = 'rgb(110,110,110)'; xa.fillRect(0, Y(y) - 1, W, 1.5);
+    const off = Math.round((y - 1.5) / 0.6) % 2 ? 0.6 : 0;
+    for (let x = off; x < BW; x += 1.2) {
+      xc.fillRect(X(x), Y(y + 0.6), 1.5, 0.6 * ky); xa.fillRect(X(x), Y(y + 0.6), 1.5, 0.6 * ky);
+    }
+  }
+  // machones: fajas verticales en los bordes del módulo, apenas salientes
+  for (const [a, b] of [[0, 0.32], [BW - 0.32, BW]]) {
+    rect(a, 1.5, b, 10.7, CLARA, 185, null);
+    xc.fillStyle = SOMBRA; xc.fillRect(a < 1 ? X(b) : X(a) - 3, Y(10.7), 3, (10.7 - 1.5) * ky);
+  }
+  // zócalo de granito con buñas
+  rect(0, 0, BW, 1.5, '#8e8880', 175, 150);
+  ruido(xc, W, H, 900, ['#77726b', '#a39d94', '#6a655f'], 1, 2, 0.5, r);
+  xc.globalAlpha = 1;
+  for (const y of [0.5, 1.0]) { xc.fillStyle = 'rgba(30,28,25,0.55)'; xc.fillRect(0, Y(y) - 1, W, 2); xa.fillStyle = 'rgb(90,90,90)'; xa.fillRect(0, Y(y) - 1, W, 2); }
+  rect(0, 1.4, BW, 1.58, '#b7b0a5', 215, 170);
+  // ventana con marco de piedra, carpintería blanca y vidrio
+  const ventana = (x0, x1, y0, y1) => {
+    rect(x0 - 0.2, y0 - 0.12, x1 + 0.2, y1 + 0.2, CLARA, 200, 200);
+    rect(x0, y0, x1, y1, '#3b3a36', 40, 120);
+    // vidrio con reflejo del cielo
+    const g = xc.createLinearGradient(0, Y(y1), 0, Y(y0));
+    g.addColorStop(0, '#5d6f80'); g.addColorStop(0.45, '#2c3640'); g.addColorStop(1, '#1d2329');
+    xc.fillStyle = g; xc.fillRect(X(x0 + 0.08), Y(y1 - 0.08), X(x1 - 0.08) - X(x0 + 0.08), Y(y0 + 0.08) - Y(y1 - 0.08));
+    xr.fillStyle = 'rgb(0,30,0)'; xr.fillRect(X(x0 + 0.08), Y(y1 - 0.08), X(x1 - 0.08) - X(x0 + 0.08), Y(y0 + 0.08) - Y(y1 - 0.08));
+    // carpintería: parante central, travesaño y banderola
+    const xm = (x0 + x1) / 2, yt = y0 + (y1 - y0) * 0.76;
+    rect(xm - 0.04, y0, xm + 0.04, y1, '#ece8df', 70, 140);
+    rect(x0, yt - 0.04, x1, yt + 0.04, '#ece8df', 70, 140);
+    for (const xx of [x0 + 0.04, x1 - 0.04]) rect(xx - 0.04, y0, xx + 0.04, y1, '#ece8df', 70, 140);
+    rect(x0, y0, x1, y0 + 0.07, '#ece8df', 70, 140);
+    rect(x0, y1 - 0.07, x1, y1, '#ece8df', 70, 140);
+    // sombra del marco en el vidrio (luz de arriba)
+    xc.fillStyle = 'rgba(0,0,0,0.35)'; xc.fillRect(X(x0), Y(y1 - 0.08), X(x1) - X(x0), 0.25 * ky);
+  };
+  const vx0 = 1.12, vx1 = 2.48;
+  // planta baja: ventana alta con dintel y clave
+  ventana(vx0, vx1, 2.0, 4.9);
+  rect(vx0 - 0.35, 5.1, vx1 + 0.35, 5.42, '#eae3d4', 235, 200);
+  xc.fillStyle = SOMBRA; xc.fillRect(X(vx0 - 0.35), Y(5.1), X(vx1 + 0.35) - X(vx0 - 0.35), 4);
+  rect(1.68, 4.85, 1.92, 5.3, '#eee8da', 240, 200);
+  rect(vx0 - 0.3, 1.85, vx1 + 0.3, 2.0, '#e8e1d2', 220, 200); // alféizar
+  // imposta entre pisos
+  rect(0, 6.0, BW, 6.36, '#e9e2d2', 235, 200);
+  xc.fillStyle = 'rgba(50,42,32,0.45)'; xc.fillRect(0, Y(6.0), W, 5);
+  // planta alta: ventana con balconcito y frontis triangular
+  ventana(vx0, vx1, 6.95, 9.85);
+  rect(vx0 - 0.3, 6.7, vx1 + 0.3, 6.95, '#e8e1d2', 225, 200);
+  for (const x of [vx0 - 0.2, vx1 + 0.05]) rect(x, 6.42, x + 0.15, 6.7, '#e3dccc', 210, 200); // ménsulas
+  xc.fillStyle = '#ebe4d5'; xa.fillStyle = 'rgb(235,235,235)';
+  for (const c of [xc, xa]) {
+    c.beginPath(); c.moveTo(X(vx0 - 0.32), Y(10.05)); c.lineTo(X(1.8), Y(10.55)); c.lineTo(X(vx1 + 0.32), Y(10.05)); c.closePath(); c.fill();
+  }
+  rect(vx0 - 0.32, 9.95, vx1 + 0.32, 10.08, '#ebe4d5', 235, 200);
+  xc.fillStyle = SOMBRA; xc.fillRect(X(vx0 - 0.32), Y(9.95), X(vx1 + 0.32) - X(vx0 - 0.32), 4);
+  // friso, cornisa y parapeto
+  rect(0, 10.7, BW, 11.1, '#ddd5c3', 170, 220);
+  for (let x = 0.15; x < BW; x += 0.45) rect(x, 10.78, x + 0.14, 11.02, '#e7e0d0', 205, 210); // dentículos
+  rect(0, 11.1, BW, 11.5, '#ece5d6', 250, 200);
+  xc.fillStyle = 'rgba(40,34,26,0.55)'; xc.fillRect(0, Y(11.1), W, 7);
+  rect(0, 11.5, BW, BH, '#d6cdb9', 160, 225);
+  // pátina: suciedad bajo cornisa y alféizares, pie del muro
+  const g = xc.createLinearGradient(0, Y(11.1), 0, Y(9.6));
+  g.addColorStop(0, 'rgba(60,52,40,0.25)'); g.addColorStop(1, 'rgba(60,52,40,0)');
+  xc.fillStyle = g; xc.fillRect(0, Y(11.1), W, 1.5 * ky);
+  for (let i = 0; i < 14; i++) {
+    const x = r() * BW, y0 = 2 + r() * 8, L = 0.6 + r() * 1.6;
+    const gg = xc.createLinearGradient(0, Y(y0), 0, Y(y0 - L));
+    gg.addColorStop(0, 'rgba(80,70,55,0.12)'); gg.addColorStop(1, 'rgba(80,70,55,0)');
+    xc.fillStyle = gg; xc.fillRect(X(x), Y(y0), 2 + r() * 4, L * ky);
+  }
+  // bow window: tres paños vidriados con carpintería blanca (se mapea sobre medio hexágono)
+  const [cB, xb] = lienzo(384, 256);
+  xb.fillStyle = '#ece8df'; xb.fillRect(0, 0, 384, 256);
+  for (let k = 0; k < 3; k++) {
+    const x0 = k * 128 + 12, w = 104;
+    const gb = xb.createLinearGradient(0, 14, 0, 242);
+    gb.addColorStop(0, '#6a7c8c'); gb.addColorStop(0.5, '#2c3640'); gb.addColorStop(1, '#1d2329');
+    xb.fillStyle = gb; xb.fillRect(x0, 14, w, 228);
+    xb.fillStyle = '#ece8df';
+    xb.fillRect(x0 + w / 2 - 3, 14, 6, 228);
+    xb.fillRect(x0, 68, w, 6);
+  }
+  const bow = tex(cB, { repeat: false, aniso: 4 });
+  const color = tex(cC, { aniso: 8 });
+  const alto = tex(cA, { srgb: false, aniso: 4 });
+  const rug = tex(cR, { srgb: false, aniso: 4 });
+  for (const t of [color, alto, rug]) t.wrapT = THREE.ClampToEdgeWrapping;
+  return { color, alto, rug, bow };
+}
