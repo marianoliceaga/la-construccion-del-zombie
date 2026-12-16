@@ -48,6 +48,10 @@ class Plantilla {
       if (o.isSkinnedMesh) {
         this.material = o.material;
         o.material.envMapIntensity = 0.8;
+        // el alfa de las texturas nunca baja de 192 (sobre 255): el recorte por alfa no saca nada
+        // y en Safari de iOS es un punto de falla (descarta el personaje entero). Opaco y sin descarte.
+        o.material.alphaTest = 0;
+        o.material.transparent = false;
       }
     });
     const z = this.material.clone();
