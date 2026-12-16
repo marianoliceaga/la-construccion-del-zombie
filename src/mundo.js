@@ -7,6 +7,7 @@ import { FACHADA_COMUN, fachadaFrag } from './fachada.js';
 import * as DET from './detalles.js';
 import { T } from './colision.js';
 import * as EMB from './emblematicos.js';
+import * as HIST from './historicos.js';
 import { Metrotranvia } from './metrotranvia.js';
 
 const CH = 160; // tamaño de chunk (m)
@@ -617,6 +618,8 @@ export class Escenario {
         continue;
       }
       if (lm.k === 'teatro') EMB.teatroIndependencia(this, pts);
+      const hist = { sanfrancisco: HIST.sanFrancisco, jesuitas: HIST.jesuitas, loreto: HIST.loreto, pasaje: HIST.pasajeSanMartin, gomez: HIST.edificioGomez, correo: HIST.correo }[lm.k];
+      if (hist) hist(this, pts);
     }
 
     for (const [c, b] of porChunk) {
@@ -1091,7 +1094,7 @@ export class Escenario {
         if (t1 !== T.VEREDA && t2 === T.VEREDA) { nx = -nx; ny = -ny; } else if (t1 !== T.VEREDA) continue;
         dmin = d; mejor = { qx, qy, nx, ny, ux: dx / L, uy: dy / L, ax, ay, L, t };
       }
-      if (mejor && EMB.dentroBancoNacion(mejor.qx - mejor.nx, mejor.qy - mejor.ny)) return null;
+      if (mejor && (EMB.dentroBancoNacion(mejor.qx - mejor.nx, mejor.qy - mejor.ny) || HIST.dentroSinCarteles(mejor.qx - mejor.nx, mejor.qy - mejor.ny))) return null;
       return mejor;
     };
     const puestos = [];

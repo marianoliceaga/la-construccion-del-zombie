@@ -509,3 +509,5 @@ export function bancoNacion(mundo) {
   })));
   grupo.add(local);
 }
+
+export { muro, marco, caja, panel, columna, balaustrada, fronton, revestir, juntar, MAT_COLOR, matFachada };

@@ -886,3 +886,226 @@ export function texBancoNacion() {
   rect(0, 12.95, 4.0, 13.2, '#d8d5ce', 220, 200);
   return P.fin();
 }
+
+// ------------------------------------------------------------------ más edificios emblemáticos
+// Arco de medio punto u ojival (punta) en los tres lienzos del pintor de fachadas
+function arcoPintor(P, x0, x1, y0, yR, ext, { punta = false, col, alt, rug }) {
+  const { xc, xa, xr, X, Y, kx, ky } = P;
+  const rad = (x1 - x0) / 2, xm = (x0 + x1) / 2;
+  const camino = (ctx) => {
+    ctx.beginPath();
+    ctx.moveTo(X(x0 - ext), Y(y0)); ctx.lineTo(X(x0 - ext), Y(yR));
+    if (punta) {
+      const h = (rad + ext) * 1.5;
+      ctx.quadraticCurveTo(X(x0 - ext), Y(yR + h * 0.65), X(xm), Y(yR + h));
+      ctx.quadraticCurveTo(X(x1 + ext), Y(yR + h * 0.65), X(x1 + ext), Y(yR));
+    } else {
+      ctx.ellipse(X(xm), Y(yR), (rad + ext) * kx, (rad + ext) * ky, 0, Math.PI, 0);
+    }
+    ctx.lineTo(X(x1 + ext), Y(y0)); ctx.closePath();
+  };
+  if (col) { if (typeof col === 'string') xc.fillStyle = col; else xc.fillStyle = col(xc); camino(xc); xc.fill(); }
+  if (alt != null) { xa.fillStyle = `rgb(${alt},${alt},${alt})`; camino(xa); xa.fill(); }
+  if (rug != null) { xr.fillStyle = `rgb(0,${rug},0)`; camino(xr); xr.fill(); }
+}
+const vidrioArco = (P, yA, yB) => (x) => {
+  const g = x.createLinearGradient(0, P.Y(yB), 0, P.Y(yA));
+  g.addColorStop(0, '#7f909d'); g.addColorStop(0.35, '#3a4652'); g.addColorStop(1, '#1a1f25');
+  return g;
+};
+
+// Basílica de San Francisco (España y Necochea, 1875): neorrománica, revoque color piedra clara, con
+// lesenas, ventanales de medio punto con archivolta, friso de arquillos ciegos y cornisa. Módulo 5 x 15 m.
+export function texSanFrancisco() {
+  const P = pintorFachada(256, 768, 5, 15, 1875);
+  const { rect, sombra, xc } = P;
+  const BASE = '#d9c6a0', CLARO = '#e3d3b2';
+  rect(0, 0, 5, 15, BASE, 150, 215);
+  ruido(xc, P.W, P.H, 2200, ['#cfbb94', '#e0cfac', '#c8b48c', '#d4c19b'], 1, 3, 0.22, P.r);
+  // zócalo almohadillado
+  rect(0, 0, 5, 1.4, '#bba985', 170, 190);
+  for (let y = 0.45; y < 1.4; y += 0.45) { xc.fillStyle = 'rgba(70,58,40,0.4)'; xc.fillRect(0, P.Y(y) - 1, P.W, 2); }
+  rect(0, 1.4, 5, 1.6, CLARO, 220, 200); sombra(0, 5, 1.4, 0.15);
+  // lesenas en los bordes
+  for (const [a, b] of [[0, 0.6], [4.4, 5]]) rect(a, 1.6, b, 12.4, CLARO, 185, 205);
+  // ventanal de medio punto con archivolta escalonada y alféizar
+  const x0 = 1.65, x1 = 3.35, yA = 4.2, yR = 9.6;
+  rect(x0 - 0.3, yA - 0.25, x1 + 0.3, yA, CLARO, 220, 200); sombra(x0 - 0.3, x1 + 0.3, yA - 0.25, 0.15);
+  arcoPintor(P, x0, x1, yA, yR, 0.38, { col: CLARO, alt: 215, rug: 200 });
+  arcoPintor(P, x0, x1, yA, yR, 0.18, { col: '#cdb990', alt: 180, rug: 205 });
+  arcoPintor(P, x0, x1, yA, yR, 0, { col: vidrioArco(P, yA, yR + 0.85), alt: 40, rug: 30 });
+  rect(2.47, yA, 2.53, yR + 0.85, '#2b2a28', 70, 150);
+  for (const y of [6.0, 7.8, yR]) rect(x0, y - 0.03, x1, y + 0.03, '#2b2a28', 70, 150);
+  // friso de arquillos ciegos (lombardos) bajo la cornisa
+  rect(0, 12.4, 5, 13.3, CLARO, 175, 205);
+  for (let x = 0.1; x < 4.95; x += 0.62) {
+    arcoPintor(P, x + 0.06, x + 0.56, 12.5, 12.9, 0, { col: '#c4b089', alt: 120, rug: 210 });
+  }
+  rect(0, 13.3, 5, 13.9, '#e6d7b8', 250, 200); sombra(0, 5, 13.3, 0.35, 0.45);
+  rect(0, 13.9, 5, 15, BASE, 160, 215);
+  return P.fin();
+}
+
+// Iglesia del Sagrado Corazón (Jesuitas, San Martín y Colón): neogótica de inspiración inglesa,
+// piedra gris cálida, ventanales ojivales con parteluz y rosetón chico, contrafuertes (en geometría).
+export function texJesuitas() {
+  const P = pintorFachada(256, 768, 4.5, 15, 1920);
+  const { rect, sombra, xc } = P;
+  const PIEDRA = '#c8bfae', CLARA = '#d6cebf';
+  rect(0, 0, 4.5, 15, PIEDRA, 150, 220);
+  ruido(xc, P.W, P.H, 2600, ['#bdb3a1', '#d1c9b9', '#b5ab99', '#c3baa8'], 1, 3, 0.25, P.r);
+  // sillares
+  for (let y = 1.2, k = 0; y < 13; y += 0.5, k++) {
+    xc.fillStyle = 'rgba(70,64,54,0.25)'; xc.fillRect(0, P.Y(y) - 1, P.W, 1.5);
+    for (let x = (k % 2) * 0.45; x < 4.5; x += 0.9) xc.fillRect(P.X(x), P.Y(y + 0.5), 1.2, 0.5 * P.ky);
+  }
+  rect(0, 0, 4.5, 1.2, '#9e9688', 170, 180);
+  rect(0, 1.2, 4.5, 1.35, CLARA, 220, 200); sombra(0, 4.5, 1.2, 0.12);
+  // ventanal ojival con doble lanceta y óculo
+  const x0 = 1.35, x1 = 3.15, yA = 3.8, yR = 9.4;
+  rect(x0 - 0.25, yA - 0.2, x1 + 0.25, yA, CLARA, 220, 200);
+  arcoPintor(P, x0, x1, yA, yR, 0.22, { punta: true, col: CLARA, alt: 215, rug: 200 });
+  arcoPintor(P, x0, x1, yA, yR, 0, { punta: true, col: vidrioArco(P, yA, yR + 1.4), alt: 40, rug: 30 });
+  const xm = (x0 + x1) / 2;
+  rect(xm - 0.06, yA, xm + 0.06, yR + 0.2, '#b5ab99', 150, 200);
+  for (const [a, b] of [[x0 + 0.05, xm - 0.06], [xm + 0.06, x1 - 0.05]]) {
+    arcoPintor(P, a, b, yR - 0.6, yR - 0.2, 0.0, { punta: true, col: null });
+    rect(a, yR - 0.35, b, yR - 0.25, '#b5ab99', 150, 200);
+  }
+  xc.strokeStyle = '#b5ab99'; xc.lineWidth = 0.08 * P.kx;
+  xc.beginPath(); xc.arc(P.X(xm), P.Y(yR + 0.75), 0.38 * P.kx, 0, Math.PI * 2); xc.stroke();
+  // goterón sobre el arco y cornisa con canecillos
+  rect(0, 12.6, 4.5, 13.1, CLARA, 235, 200); sombra(0, 4.5, 12.6, 0.3, 0.45);
+  for (let x = 0.15; x < 4.4; x += 0.5) rect(x, 12.35, x + 0.18, 12.6, CLARA, 220, 200);
+  rect(0, 13.1, 4.5, 15, PIEDRA, 160, 220);
+  return P.fin();
+}
+
+// Catedral de Loreto: neoclásica, revoque blanco cálido con pilastras, ventanales de medio punto
+// con guardapolvo, entablamento y ático. Módulo 4,5 x 15 m.
+export function texLoreto() {
+  const P = pintorFachada(256, 768, 4.5, 15, 1886);
+  const { rect, sombra, tablero, xc } = P;
+  const BASE = '#e8dfcb', CLARO = '#f1eadb';
+  rect(0, 0, 4.5, 15, BASE, 150, 215);
+  ruido(xc, P.W, P.H, 1800, ['#ddd3be', '#efe7d6', '#d8ceb8'], 1, 3, 0.18, P.r);
+  rect(0, 0, 4.5, 1.1, '#bdb5a5', 170, 180);
+  rect(0, 1.1, 4.5, 1.3, CLARO, 220, 200); sombra(0, 4.5, 1.1, 0.12);
+  for (const [a, b] of [[0, 0.55], [3.95, 4.5]]) { rect(a, 1.3, b, 11.4, CLARO, 185, 205); tablero(a + 0.08, b - 0.08, 2.0, 10.8, '#ece4d3'); }
+  const x0 = 1.45, x1 = 3.05, yA = 4.6, yR = 9.2;
+  tablero(x0, x1, 3.4, 4.3, '#e2d9c5');
+  rect(x0 - 0.25, yA - 0.2, x1 + 0.25, yA, CLARO, 220, 200); sombra(x0 - 0.25, x1 + 0.25, yA - 0.2, 0.15);
+  arcoPintor(P, x0, x1, yA, yR, 0.2, { col: CLARO, alt: 215, rug: 200 });
+  arcoPintor(P, x0, x1, yA, yR, 0, { col: vidrioArco(P, yA, yR + 0.8), alt: 40, rug: 30 });
+  rect(2.22, yA, 2.28, yR + 0.8, '#2b2a28', 70, 150);
+  rect(x0, yR - 0.03, x1, yR + 0.03, '#2b2a28', 70, 150);
+  rect(2.05, yR + 0.7, 2.45, yR + 1.2, CLARO, 235, 200);
+  rect(0, 11.4, 4.5, 11.8, CLARO, 200, 205); sombra(0, 4.5, 11.4, 0.15, 0.25);
+  rect(0, 11.8, 4.5, 12.5, BASE, 170, 215);
+  rect(0, 12.5, 4.5, 13.0, CLARO, 250, 200); sombra(0, 4.5, 12.5, 0.35, 0.5);
+  rect(0, 13.0, 4.5, 15, '#e2d8c3', 160, 215);
+  tablero(0.6, 3.9, 13.3, 14.6, '#ddd3be');
+  return P.fin();
+}
+
+// Pasaje San Martín (1926): ecléctico afrancesado. Planta baja de doble altura con vidrieras en
+// arco, tres pisos con ventanas balconeras y herrería, pilastras y cornisa. Módulo 4 x 17 m;
+// la franja 13,2–17 m es un piso tipo que se repite en la torre de la esquina.
+export function texPasaje() {
+  const P = pintorFachada(256, 1024, 4, 17, 1926);
+  const { rect, sombra, ventana, tablero, xc } = P;
+  const BASE = '#e5d9c0', CLARO = '#efe6d2';
+  rect(0, 0, 4, 17, BASE, 150, 215);
+  ruido(xc, P.W, P.H, 2000, ['#dccfb4', '#ece2cc', '#d6c8ac'], 1, 3, 0.2, P.r);
+  // planta baja: buñas, vidriera en arco rebajado y cartela
+  for (let y = 0.6; y < 5.4; y += 0.6) { xc.fillStyle = 'rgba(80,66,46,0.35)'; xc.fillRect(0, P.Y(y) - 1, P.W, 2); }
+  rect(0, 0, 4, 0.5, '#9d968a', 170, 170);
+  arcoPintor(P, 0.55, 3.45, 0.5, 4.2, 0.2, { col: CLARO, alt: 215, rug: 200 });
+  arcoPintor(P, 0.55, 3.45, 0.5, 4.2, 0, { col: vidrioArco(P, 0.5, 5.65), alt: 40, rug: 30 });
+  rect(0.55, 3.3, 3.45, 3.38, '#3a2c20', 70, 150);
+  rect(1.97, 0.5, 2.03, 5.6, '#3a2c20', 70, 150);
+  rect(1.8, 5.45, 2.2, 5.85, CLARO, 235, 200);
+  rect(0, 5.85, 4, 6.2, CLARO, 235, 200); sombra(0, 4, 5.85, 0.25, 0.4);
+  // pilastras de los pisos
+  for (const [a, b] of [[0, 0.45], [3.55, 4]]) rect(a, 6.2, b, 15.6, CLARO, 185, 205);
+  // pisos 1 a 3 (3,7 m): balconera con dintel ornamentado, la baranda la pone la geometría
+  for (const y0 of [6.2, 9.7, 13.2]) {
+    ventana(1.25, 2.75, y0 + 0.25, y0 + 2.75, { cols: 2, filas: 2, travesano: 0.8, madera: true, piedra: CLARO });
+    rect(1.0, y0 + 2.9, 3.0, y0 + 3.1, CLARO, 235, 200); sombra(1.0, 3.0, y0 + 2.9, 0.15);
+    xc.fillStyle = 'rgba(150,120,80,0.35)';
+    xc.beginPath(); xc.ellipse(P.X(2), P.Y(y0 + 3.25), 0.35 * P.kx, 0.14 * P.ky, 0, 0, Math.PI * 2); xc.fill();
+    tablero(0.6, 1.05, y0 + 0.4, y0 + 2.6, '#e8dcc4'); tablero(2.95, 3.4, y0 + 0.4, y0 + 2.6, '#e8dcc4');
+  }
+  rect(0, 15.6, 4, 16.0, CLARO, 220, 205);
+  rect(0, 16.0, 4, 16.5, '#f2eadb', 250, 200); sombra(0, 4, 16.0, 0.3, 0.45);
+  rect(0, 16.5, 4, 17, BASE, 160, 215);
+  return P.fin();
+}
+
+// Edificio Gómez (1954): cuerpo racionalista blanco con contrafuertes verticales (en geometría),
+// bandas de ventanas con antepechos grises y planta baja vidriada. Módulo 3 x 34 m.
+export function texGomez() {
+  const P = pintorFachada(128, 1024, 3, 34, 1954);
+  const { rect, sombra, xc } = P;
+  const BLANCO = '#e8e5dd';
+  rect(0, 0, 3, 34, BLANCO, 160, 210);
+  ruido(xc, P.W, P.H, 1500, ['#dedbd2', '#efece6', '#d6d2c8'], 1, 2, 0.2, P.r);
+  // planta baja vidriada
+  rect(0.3, 0.3, 2.7, 4.0, '#2c3540', 40, 40);
+  const g = xc.createLinearGradient(0, P.Y(4), 0, P.Y(0.3));
+  g.addColorStop(0, '#73828f'); g.addColorStop(1, '#1d242b'); xc.fillStyle = g; xc.fillRect(P.X(0.3), P.Y(4), P.X(2.7) - P.X(0.3), 3.7 * P.ky);
+  rect(1.47, 0.3, 1.53, 4.0, '#20252a', 70, 150);
+  rect(0, 4.0, 3, 4.6, '#d8d4ca', 230, 200); sombra(0, 3, 4.0, 0.2, 0.4);
+  // once pisos de oficinas
+  const hp = (33.2 - 4.6) / 11;
+  for (let k = 0; k < 11; k++) {
+    const y0 = 4.6 + k * hp;
+    rect(0.45, y0, 2.55, y0 + 0.85, '#bfbab0', 130, 200);
+    const yv = y0 + 0.85, yv1 = y0 + hp - 0.15;
+    const gv = xc.createLinearGradient(0, P.Y(yv1), 0, P.Y(yv));
+    gv.addColorStop(0, '#8395a3'); gv.addColorStop(0.5, '#3b4753'); gv.addColorStop(1, '#232a31');
+    xc.fillStyle = gv; xc.fillRect(P.X(0.45), P.Y(yv1), P.X(2.55) - P.X(0.45), (yv1 - yv) * P.ky);
+    rect(0.45, yv, 0.5, yv1, '#e9e6df', 80, 150); rect(2.5, yv, 2.55, yv1, '#e9e6df', 80, 150);
+    rect(1.47, yv, 1.53, yv1, '#e9e6df', 80, 150);
+    P.xr.fillStyle = 'rgb(0,30,0)'; P.xr.fillRect(P.X(0.5), P.Y(yv1), P.X(2.5) - P.X(0.5), (yv1 - yv) * P.ky);
+    sombra(0.45, 2.55, yv1, 0.12, 0.3);
+  }
+  rect(0, 33.2, 3, 34, '#f0ede6', 240, 200);
+  return P.fin();
+}
+
+// Correo Argentino (San Martín y Colón, 1951): monumental moderno, revestido de mármol gris claro,
+// grandes ventanales verticales de varios pisos y planta baja vidriada. Módulo 4,2 x 21 m.
+export function texCorreo() {
+  const P = pintorFachada(256, 1024, 4.2, 21, 1951);
+  const { rect, sombra, xc } = P;
+  const MARMOL = '#dcd9d1';
+  rect(0, 0, 4.2, 21, MARMOL, 160, 190);
+  ruido(xc, P.W, P.H, 2600, ['#d2cfc6', '#e6e3dc', '#c9c6bd', '#ecebe6'], 1, 4, 0.25, P.r);
+  // vetas del mármol y juntas de placas
+  xc.strokeStyle = 'rgba(150,146,138,0.25)'; xc.lineWidth = 1;
+  for (let k = 0; k < 40; k++) {
+    const x = P.r() * P.W, y = P.r() * P.H;
+    xc.beginPath(); xc.moveTo(x, y); xc.bezierCurveTo(x + 20, y + 10, x - 10, y + 30, x + 15, y + 50); xc.stroke();
+  }
+  for (let y = 1.2; y < 21; y += 1.2) { xc.fillStyle = 'rgba(120,116,108,0.3)'; xc.fillRect(0, P.Y(y), P.W, 1); }
+  rect(0, 0, 4.2, 0.8, '#8e8a84', 170, 120);
+  // planta baja vidriada
+  rect(0.6, 0.8, 3.6, 5.2, '#2a333c', 40, 40);
+  const g = xc.createLinearGradient(0, P.Y(5.2), 0, P.Y(0.8));
+  g.addColorStop(0, '#71808d'); g.addColorStop(1, '#1d242b'); xc.fillStyle = g; xc.fillRect(P.X(0.6), P.Y(5.2), P.X(3.6) - P.X(0.6), 4.4 * P.ky);
+  for (const x of [1.6, 2.6]) rect(x - 0.03, 0.8, x + 0.03, 5.2, '#30343a', 70, 150);
+  rect(0, 5.2, 4.2, 5.8, '#e4e1da', 230, 190); sombra(0, 4.2, 5.2, 0.2, 0.35);
+  // ventanal vertical de cuatro pisos con montantes de bronce oscuro
+  const x0 = 1.0, x1 = 3.2, y0 = 6.6, y1 = 18.6;
+  const gv = xc.createLinearGradient(0, P.Y(y1), 0, P.Y(y0));
+  gv.addColorStop(0, '#8496a4'); gv.addColorStop(0.4, '#3b4855'); gv.addColorStop(1, '#222930');
+  xc.fillStyle = gv; xc.fillRect(P.X(x0), P.Y(y1), P.X(x1) - P.X(x0), (y1 - y0) * P.ky);
+  P.xa.fillStyle = 'rgb(50,50,50)'; P.xa.fillRect(P.X(x0), P.Y(y1), P.X(x1) - P.X(x0), (y1 - y0) * P.ky);
+  P.xr.fillStyle = 'rgb(0,30,0)'; P.xr.fillRect(P.X(x0), P.Y(y1), P.X(x1) - P.X(x0), (y1 - y0) * P.ky);
+  for (let y = y0; y <= y1 + 0.01; y += 3) rect(x0, y - 0.12, x1, y + 0.12, '#4a4036', 90, 120);
+  for (const x of [x0, 2.1, x1]) rect(x - 0.05, y0, x + 0.05, y1, '#4a4036', 90, 120);
+  sombra(x0, x1, y1, 0.3, 0.4);
+  rect(0, 19.6, 4.2, 20.2, '#e8e6e0', 240, 190); sombra(0, 4.2, 19.6, 0.25, 0.4);
+  return P.fin();
+}
