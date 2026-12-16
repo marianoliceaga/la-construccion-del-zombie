@@ -342,7 +342,7 @@ function instancias(ancla, items, geo, mat, sombra, sinAO) {
     });
     im.computeBoundingSphere();
     im.castShadow = sombra; im.receiveShadow = true;
-    c.grupo.add(im); MALLAS.push(im); hechas.push(im); (c.menores ||= []).push(im);
+    c.grupo.add(im); MALLAS.push(im); hechas.push([c, im]); (c.menores ||= []).push(im);
     if (sinAO) sinAO.push(im);
   }
   return hechas;
@@ -387,15 +387,7 @@ export function plazas(mundo) {
       chorro(e.jets, f.x, f.y, 2.6, 0.07);
     } else if (f.k === 'mosaico') {
       const t = new THREE.CylinderGeometry(1.2, 1.0, 0.7, 16); t.translate(f.x, SUELO + 0.35, -f.y);
-      if (mundo.calidad.detalle === 0) {
-        // celulares: las venecitas como franjas roja, blanca y azul en la malla de colores de la plaza
-        for (const [col, h, yc] of [['#b8202a', 0.3, SUELO + 0.05], ['#eeeeea', 0.18, SUELO + 0.29], ['#1d3f9a', 0.24, SUELO + 0.5]]) {
-          for (const g of pretil(f.o, 2.0, 1, h, yc)) e.planos.push([g, col]);
-        }
-        e.planos.push([t, '#2450b0']);
-      } else {
-        e.venecitas.push(...pretil(f.o, 2.0, 1), t);
-      }
+      e.venecitas.push(...pretil(f.o, 2.0, 1), t);
       chorro(e.jets, f.x, f.y, 2.2, 0.08);
       for (let k = 0; k < 6; k++) { const a = (k / 6) * PI * 2; chorro(e.jets, f.x + Math.cos(a) * 2.3, f.y + Math.sin(a) * 2.3, 1.1, 0.05); }
     } else if (f.k === 'dante') {
@@ -434,9 +426,23 @@ export function plazas(mundo) {
   const mJet = new THREE.MeshStandardMaterial({ color: 0xeef6ff, emissive: 0x1a2630, transparent: true, opacity: 0.36, roughness: 0.08, depthWrite: false });
   const mAz = new THREE.MeshStandardMaterial({ map: TX.texAzulejoSevillano(), roughness: 0.22, metalness: 0.0 });
   const mVe = new THREE.MeshStandardMaterial({ map: TX.texVenecitasChile(), roughness: 0.3 });
-  const sombra = mundo.calidad.sombraArboles && mundo.luz && mundo.luz.castShadow; // en calidad baja (celulares) no proyectan
-  palmeras(mundo, ancla, sombra ? de : null);
-  const soloPos = (g) => { const n = new THREE.BufferGeometry(); n.setAttribute('position', (g.index ? g.toNonIndexed() : g).attributes.position); return n; };
+  const sombra = !!(mundo.luz && mundo.luz.castShadow); // monumentos y fuentes proyectan en todas las calidades
+  // las palmeras, como el resto de los árboles, solo dan sombra donde los árboles la dan
+  palmeras(mundo, ancla, sombra && mundo.calidad.sombraArboles ? de : null);
+  // Sombra de sólidos cerrados: three dibuja en el mapa de sombras solo las caras de espaldas a la luz
+  // (shadowSide = BackSide para materiales de una cara). El sol no se mueve, así que se eligen acá una vez.
+  const sol = mundo.luz ? mundo.luz.position.clone().sub(mundo.luz.target.position).normalize() : ARRIBA;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), cc = new THREE.Vector3();
+  const soloPos = (g) => {
+    const P = (g.index ? g.toNonIndexed() : g).attributes.position, out = [];
+    for (let t = 0; t < P.count; t += 3) {
+      a.fromBufferAttribute(P, t); b.fromBufferAttribute(P, t + 1); cc.fromBufferAttribute(P, t + 2);
+      b.sub(a); cc.sub(a);
+      if (b.cross(cc).dot(sol) > 0) continue; // mira al sol: en el mapa de sombras no se dibuja
+      for (let k = 0; k < 3; k++) out.push(P.getX(t + k), P.getY(t + k), P.getZ(t + k));
+    }
+    const n = new THREE.BufferGeometry(); n.setAttribute('position', new THREE.Float32BufferAttribute(out, 3)); return n;
+  };
   const mSombra = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
   for (const [c, e] of porChunk) {
     // lo que se ve no proyecta: la sombra de toda la plaza (monumentos, revestidos y palmeras) la dibuja una
@@ -466,12 +472,11 @@ export function plazas(mundo) {
 
 // Farol colonial de fundición de las plazas: base, fuste estriado, capitel y farol de cuatro caras.
 function faroles(mundo, lista, de) {
-  const liviano = mundo.calidad.detalle < 2; // en media y baja, poste de cuatro caras sin capitel
   const p = [];
-  // liviano (~50 triángulos): sin tapas ocultas ni piezas menores
-  const b = new THREE.CylinderGeometry(0.17, 0.25, 0.6, liviano ? 4 : 6, 1, true); b.translate(0, 0.3, 0); p.push(b);
-  const f = new THREE.CylinderGeometry(0.06, 0.09, 2.95, liviano ? 4 : 6, 1, true); f.translate(0, 2.07, 0); p.push(f);
-  if (!liviano) { const k = new THREE.CylinderGeometry(0.16, 0.06, 0.24, 6, 1, true); k.translate(0, 3.6, 0); p.push(k); }
+  // ~50 triángulos: sin tapas ocultas
+  const b = new THREE.CylinderGeometry(0.17, 0.25, 0.6, 6, 1, true); b.translate(0, 0.3, 0); p.push(b);
+  const f = new THREE.CylinderGeometry(0.06, 0.09, 2.95, 6, 1, true); f.translate(0, 2.07, 0); p.push(f);
+  const k = new THREE.CylinderGeometry(0.16, 0.06, 0.24, 6, 1, true); k.translate(0, 3.6, 0); p.push(k);
   const techo = new THREE.ConeGeometry(0.34, 0.34, 4, 1, true); techo.rotateY(PI / 4); techo.translate(0, 4.44, 0); p.push(techo);
   const poste = mergeGeometries(p.map((g) => { g.deleteAttribute('uv'); return g.toNonIndexed(); }));
   // farol abierto arriba: la tapa superior queda bajo el techo
@@ -551,14 +556,15 @@ function geoPalmera(liviana) {
 function palmeras(mundo, ancla, de) {
   const lista = mundo.mapa.trees.filter((t) => t[3] === 3);
   if (!lista.length) return;
-  const geo = geoPalmera(mundo.calidad.detalle === 0); // en calidad baja (celulares), copa de menos hojas
+  // como los demás árboles: copa completa cerca y liviana lejos (mismo cambio por distancia, c.lodHojas)
+  const geo = geoPalmera(false), geoLejos = geoPalmera(true);
   const mat = new THREE.MeshStandardMaterial({ map: atlasPalmera(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.82 });
   const r = TX.rng(4242);
   const items = lista.map((t) => {
     const e = 0.75 + r() * 0.5;
     return [t[0], t[1], r() * PI * 2, SUELO, [e, e * (0.8 + r() * 0.5), e], new THREE.Color().setHSL(0.2 + r() * 0.05, 0.25, 0.75 + r() * 0.2)];
   });
-  instancias(ancla, items, geo, mat, false, mundo.sinAO);
+  for (const [c, im] of instancias(ancla, items, geo, mat, false, mundo.sinAO)) (c.lodHojas ||= []).push({ im, cerca: geo, lejos: geoLejos });
   if (de) {
     // sombra: tronco y una estrella de hojas (~30 triángulos) en la malla de sombra de cada plaza
     const est = new THREE.Shape();

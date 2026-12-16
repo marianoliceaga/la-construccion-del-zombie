@@ -530,12 +530,28 @@ export class Escenario {
     };
 
     const r = TX.rng(77);
-    const lote = (pts2, h, estilo, color, seed, frente, pisos = 0) => {
-      // pts2: [[x,y],...] en el mapa, CCW
-      let pts = pts2;
+    // Medianeras: la parte de un muro que queda dentro del edificio vecino (hasta su altura) no se ve nunca.
+    // Se anota la altura de cada lote por arista (en sentido antihorario) y cada muro empieza a la altura
+    // del vecino que comparte esa arista.
+    const ccw = (pts) => {
       let a2 = 0;
       for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; a2 += p[0] * q[1] - q[0] * p[1]; }
-      if (a2 < 0) pts = pts.slice().reverse();
+      return a2 < 0 ? pts.slice().reverse() : pts;
+    };
+    const clave = (p, q) => `${Math.round(p[0] * 10)},${Math.round(p[1] * 10)}|${Math.round(q[0] * 10)},${Math.round(q[1] * 10)}`;
+    const altoArista = new Map();
+    for (const l of this.mapa.lots) {
+      const pts = [];
+      for (let i = 0; i < l.p.length; i += 2) pts.push([l.p[i], l.p[i + 1]]);
+      const clase = EMB.claseLoteEmblematico(pts);
+      if (clase === 'hotel' || clase === 'banco') continue;
+      const h = l.f === 0 || clase === 'fondo' ? 3.2 : 4.2 + (l.f - 1) * 3.1 + 0.8;
+      const pc = ccw(pts);
+      for (let i = 0; i < pc.length; i++) altoArista.set(clave(pc[i], pc[(i + 1) % pc.length]), h);
+    }
+    const lote = (pts2, h, estilo, color, seed, frente, pisos = 0) => {
+      // pts2: [[x,y],...] en el mapa, CCW
+      const pts = ccw(pts2);
       let cx = 0, cy = 0;
       for (const p of pts) { cx += p[0]; cy += p[1]; }
       cx /= pts.length; cy /= pts.length;
@@ -575,8 +591,9 @@ export class Escenario {
         }
         // mundo: (x, y, z) = (mx, alto, -my); normal (nx, 0, -ny)
         const A = [p[0], 0, -p[1]], B = [q[0], 0, -q[1]];
-        const v0 = [A[0], 0, A[2], 0, 0], v1 = [B[0], 0, B[2], L, 0], v2 = [B[0], h, B[2], L, h], v3 = [A[0], h, A[2], 0, h];
-        for (const v of [v0, v1, v2, v0, v2, v3]) push(v[0], v[1], v[2], nx, 0, -ny, v[3], v[4], st);
+        const y0 = Math.min(h, altoArista.get(clave(q, p)) || 0); // pie del muro: alto del vecino de esa medianera
+        const v0 = [A[0], y0, A[2], 0, y0], v1 = [B[0], y0, B[2], L, y0], v2 = [B[0], h, B[2], L, h], v3 = [A[0], h, A[2], 0, h];
+        if (y0 < h) for (const v of [v0, v1, v2, v0, v2, v3]) push(v[0], v[1], v[2], nx, 0, -ny, v[3], v[4], st);
         if (conParapeto) {
           // cara interna del parapeto (mira hacia la azotea)
           const w0 = [A[0], hTecho, A[2], 0, hTecho], w1 = [B[0], hTecho, B[2], L, hTecho];
@@ -1056,7 +1073,13 @@ export class Escenario {
     const uvEn = (g, u) => { g = g.toNonIndexed(); const uv = g.attributes.uv; for (let k = 0; k < uv.count; k++) uv.setXY(k, u, 0.5); return g; };
     const poste = new THREE.CylinderGeometry(0.07, 0.1, 6.2, 6, 1, true);
     poste.translate(0, 3.1, 0);
-    const brazo = new THREE.BoxGeometry(1.8, 0.07, 0.07);
+    // brazo sin sus dos puntas (una dentro del poste y la otra dentro del cabezal)
+    let brazo = new THREE.BoxGeometry(1.8, 0.07, 0.07).toNonIndexed();
+    { const N = brazo.attributes.normal, keep = [];
+      for (let t = 0; t < N.count; t += 3) if (Math.abs(N.getX(t)) < 0.5) keep.push(t);
+      const ng = new THREE.BufferGeometry();
+      for (const [k, at] of Object.entries(brazo.attributes)) { const it = at.itemSize, a = new at.array.constructor(keep.length * 3 * it); keep.forEach((t, j) => a.set(at.array.subarray(t * it, (t + 3) * it), j * 3 * it)); ng.setAttribute(k, new THREE.BufferAttribute(a, it)); }
+      brazo = ng; }
     brazo.translate(0.85, 6.1, 0);
     const cab = new THREE.BoxGeometry(0.6, 0.14, 0.3);
     cab.translate(1.7, 6.0, 0);
@@ -1248,11 +1271,18 @@ export class Escenario {
 
   // ------------------------------------------------------------------ bancos y canteros
   bancos() {
+    // sin las caras que no se ven: tope y pie de las patas (dentro del asiento y sobre el piso) y la base del respaldo
+    const sinCaras = (g, quitar) => { g = g.toNonIndexed(); const N = g.attributes.normal, keep = [];
+      for (let t = 0; t < N.count; t += 3) if (!quitar.some(([x, y, z]) => N.getX(t) === x && N.getY(t) === y && N.getZ(t) === z)) keep.push(t);
+      const ng = new THREE.BufferGeometry();
+      for (const [k, at] of Object.entries(g.attributes)) { const it = at.itemSize, a = new at.array.constructor(keep.length * 3 * it); keep.forEach((t, j) => a.set(at.array.subarray(t * it, (t + 3) * it), j * 3 * it)); ng.setAttribute(k, new THREE.BufferAttribute(a, it)); }
+      return ng; };
+    const ARR = [0, 1, 0], ABA = [0, -1, 0];
     const banco = mergeGeometries([
-      (() => { const g = new THREE.BoxGeometry(1.8, 0.08, 0.5); g.translate(0, 0.45, 0); return g; })(),
-      (() => { const g = new THREE.BoxGeometry(1.8, 0.45, 0.06); g.translate(0, 0.72, -0.24); return g; })(),
-      (() => { const g = new THREE.BoxGeometry(0.08, 0.45, 0.45); g.translate(-0.8, 0.22, 0); return g; })(),
-      (() => { const g = new THREE.BoxGeometry(0.08, 0.45, 0.45); g.translate(0.8, 0.22, 0); return g; })(),
+      (() => { const g = new THREE.BoxGeometry(1.8, 0.08, 0.5); g.translate(0, 0.45, 0); return g.toNonIndexed(); })(),
+      (() => { const g = new THREE.BoxGeometry(1.8, 0.45, 0.06); g.translate(0, 0.72, -0.24); return sinCaras(g, [ABA]); })(),
+      (() => { const g = new THREE.BoxGeometry(0.08, 0.45, 0.45); g.translate(-0.8, 0.22, 0); return sinCaras(g, [ARR, ABA]); })(),
+      (() => { const g = new THREE.BoxGeometry(0.08, 0.45, 0.45); g.translate(0.8, 0.22, 0); return sinCaras(g, [ARR, ABA]); })(),
     ]);
     // macetero de la peatonal Sarmiento revestido en mosaico (trencadís)
     const cantero = new THREE.CylinderGeometry(0.9, 0.82, 0.62, 28, 1, true); cantero.translate(0, 0.31, 0);
