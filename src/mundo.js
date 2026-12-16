@@ -243,6 +243,8 @@ export class Escenario {
     M.vereda = pbr(tVe, 2, { normalScale: new THREE.Vector2(0.8, 0.8) }, { escala: 0.03, fuerza: 0.12, tinte: [0.96, 0.93, 0.9] });
     const tPl = PBR.adoquinPlaza(N);
     M.plaza = pbr(tPl, 2.4, {}, { escala: 0.02, fuerza: 0.2, tinte: [1.0, 0.92, 0.86] });
+    // adoquín de granito gris de los callejones (más chico que el de las plazas)
+    M.adoquin = pbr(PBR.adoquinPlaza(512, true), 1.3, {}, { escala: 0.02, fuerza: 0.2, tinte: [0.97, 0.98, 1.0] });
     // Plaza España: solados rojos; Plaza San Martín renovada: granito gris claro a nivel de vereda
     M.plazaRoja = pbr(tPl, 2.4, { color: 0xd98a72 }, { escala: 0.02, fuerza: 0.18, tinte: [1.0, 0.9, 0.88] });
     M.plazaGris = pbr(tVe, 2, { color: 0xd8d6d2, normalScale: new THREE.Vector2(0.6, 0.6) }, { escala: 0.025, fuerza: 0.12, tinte: [0.97, 0.97, 1.0] });
@@ -256,8 +258,8 @@ export class Escenario {
     M.pasto = pbr(PBR.pasto(N), 3, { normalScale: new THREE.Vector2(1, 1) }, { escala: 0.04, fuerza: 0.3, tinte: [1.1, 1.0, 0.75] });
     const tL = PBR.pinturaGastada(256);
     for (const k of ['map', 'normalMap', 'roughnessMap']) tL[k].repeat.set(1, 0.33);
-    M.linea = new THREE.MeshStandardMaterial({ map: tL.map, normalMap: tL.normalMap, roughnessMap: tL.roughnessMap, color: 0xe8e3d8, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 });
-    M.lineaAmarilla = new THREE.MeshStandardMaterial({ map: tL.map, normalMap: tL.normalMap, roughnessMap: tL.roughnessMap, color: 0xe6b437, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 });
+    // pintura vial blanca y amarilla: un solo material, el color va por vértice (una llamada por chunk)
+    M.linea = new THREE.MeshStandardMaterial({ map: tL.map, normalMap: tL.normalMap, roughnessMap: tL.roughnessMap, vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 });
     const cCorteza = TX.lienzoCorteza();
     const tCo = TX.texDeCanvas(cCorteza);
     M.corteza = new THREE.MeshStandardMaterial({ map: tCo, normalMap: PBR.normalDeCanvas(cCorteza, 3), roughness: 0.92, color: 0xb0a898 });
@@ -409,6 +411,11 @@ export class Escenario {
       const g = aMundo(new THREE.ShapeGeometry(forma(p)), 0.03);
       const m = new THREE.Mesh(g, this.M.peatonal); m.receiveShadow = true; sc.add(m);
     }
+    // callejones de adoquín (Vicente López y Planes, al sur de la plazoleta Pellegrini; pasaje Rubén Lemos)
+    for (const p of this.mapa.adoq || []) {
+      const [cx, cy] = centro(p.o);
+      this.agregar('adoquin', aMundo(new THREE.ShapeGeometry(forma(p)), 0.02), cx, cy);
+    }
     // líneas de calzada y sendas peatonales
     const inter = new Map();
     for (const it of this.mapa.inters) inter.set(`${it.x},${it.y}`, it);
@@ -419,12 +426,19 @@ export class Escenario {
       g.translate(cx, y, -cy);
       return g;
     };
+    const BLANCA = new THREE.Color(0xe8e3d8), AMARILLA = new THREE.Color(0xe6b437);
+    const pintura = (g, c) => {
+      const n = g.attributes.position.count, a = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
+      g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+      return g;
+    };
     const cercaDeCruce = (x, y, r) => {
       for (const it of this.mapa.inters) if (Math.abs(it.x - x) < r && Math.abs(it.y - y) < r && Math.hypot(it.x - x, it.y - y) < r) return true;
       return false;
     };
     for (const s of this.mapa.streets) {
-      if (s.t === 'ped') continue;
+      if (s.t === 'ped' || s.a) continue; // peatonales y callejones de adoquín: sin pintura
       const p = s.p;
       const avenida = s.w >= 13;
       // líneas discontinuas
@@ -439,9 +453,9 @@ export class Escenario {
           if (cercaDeCruce(cx, cy, s.w / 2 + 9)) continue;
           if (this.m2.tipo(cx, cy) === T.FUERA) continue;
           if (avenida) {
-            this.agregar('lineaA', quad(cx - uy * 0.12, cy + ux * 0.12, ux, uy, 3, 0.12, 0.012), cx, cy);
-            this.agregar('lineaA', quad(cx + uy * 0.12, cy - ux * 0.12, ux, uy, 3, 0.12, 0.012), cx, cy);
-          } else this.agregar('linea', quad(cx, cy, ux, uy, 3, 0.13, 0.012), cx, cy);
+            this.agregar('linea', pintura(quad(cx - uy * 0.12, cy + ux * 0.12, ux, uy, 3, 0.12, 0.012), AMARILLA), cx, cy);
+            this.agregar('linea', pintura(quad(cx + uy * 0.12, cy - ux * 0.12, ux, uy, 3, 0.12, 0.012), AMARILLA), cx, cy);
+          } else this.agregar('linea', pintura(quad(cx, cy, ux, uy, 3, 0.13, 0.012), BLANCA), cx, cy);
         }
         acum += L;
         // sendas peatonales a ambos lados de cada cruce
@@ -455,7 +469,7 @@ export class Escenario {
           for (let k = 0; k < n; k += 2) {
             const off = -s.w / 2 + 0.75 + k * 1.0 + 0.25;
             const px = cx - uy * off, py = cy + ux * off;
-            this.agregar('linea', quad(px, py, ux, uy, 3.0, 0.5, 0.013), px, py);
+            this.agregar('linea', pintura(quad(px, py, ux, uy, 3.0, 0.5, 0.013), BLANCA), px, py);
           }
         }
       }
@@ -473,7 +487,7 @@ export class Escenario {
       if (lados) this.agregar('cordon', lados, cx, cy);
     };
     for (const b of this.mapa.blocks) for (const s of b.side) add(s, 'vereda');
-    const solado = { 'Plaza España': 'plazaRoja', 'Plaza San Martín': 'plazaGris' };
+    const solado = { 'Plaza España': 'plazaRoja', 'Plaza San Martín': 'plazaGris', 'Plazoleta Pellegrini': 'vereda' }; // Pellegrini: baldosa granítica de 64 panes, como las veredas de Alem
     for (const p of this.mapa.plazas) for (const s of p.side) add(s, solado[p.name] || 'plaza');
     for (const s of this.mapa.islands) add(s, 'plaza');
     for (const g of this.mapa.grass) add(g, 'pasto', 0.2, 0.3);
@@ -974,10 +988,14 @@ export class Escenario {
     });
 
     // especie por tramo de cuadra (las calles mendocinas suelen tener una especie dominante)
+    // El azar de cada árbol sale de su posición (no de una secuencia común): agregar o quitar árboles en un
+    // lugar del mapa no cambia especie, giro ni tamaño de los demás.
+    const semilla = (x, y, k) => ((Math.round(x * 10) * 73856093) ^ (Math.round(y * 10) * 19349663) ^ (k * 83492791)) >>> 0;
     const especie = (x, y) => {
       const h = Math.abs(Math.sin(Math.floor(x / 75) * 127.1 + Math.floor(y / 75) * 311.7) * 43758.5453) % 1;
-      const mezcla = r();
-      const v = mezcla < 0.18 ? r() : h;
+      const ra = TX.rng(semilla(x, y, 1));
+      const mezcla = ra();
+      const v = mezcla < 0.18 ? ra() : h;
       return v < 0.5 ? 0 : v < 0.8 ? 1 : 2;
     };
     const porChunk = new Map();
@@ -1013,7 +1031,7 @@ export class Escenario {
         const iC = new THREE.InstancedMesh(G.hojas, this.M.hojas, n);
         const iT = new THREE.InstancedMesh(G.ramas, this.M.corteza, n);
         lista.forEach((t, k) => {
-          const sc = t[2];
+          const sc = t[2], r = TX.rng(semilla(t[0], t[1], 2));
           e.set((r() - 0.5) * 0.06, r() * PI * 2, (r() - 0.5) * 0.06); q.setFromEuler(e);
           const dir = haciaCalle(t[0], t[1]);
           if (dir) {
@@ -1299,7 +1317,7 @@ export class Escenario {
     for (const [x, y, ang, tipo] of this.mapa.bancos) {
       const suelo = this.m2.tipo(x, y) === T.ASFALTO ? 0.03 : 0.2;
       const it = [x, y, ang, suelo];
-      if (tipo === 3) continue; // bancos de azulejos de Plaza España: plazas.js
+      if (tipo >= 3) continue; // bancos de azulejos (Plaza España) y de hierro (Pellegrini): plazas.js
       (tipo === 0 ? b0 : tipo === 1 ? b1 : b2).push(it);
     }
     const tMos = TX.texDeCanvas(TX.lienzoMosaico()); tMos.repeat.set(1, 1);
@@ -1704,9 +1722,9 @@ export class Escenario {
   // ------------------------------------------------------------------ armado final
   armarChunks() {
     const mapaMat = {
-      vereda: [this.M.vereda, false, true], plaza: [this.M.plaza, false, true], plazaRoja: [this.M.plazaRoja, false, true], plazaGris: [this.M.plazaGris, false, true], cordon: [this.M.cordon, false, true],
+      vereda: [this.M.vereda, false, true], plaza: [this.M.plaza, false, true], adoquin: [this.M.adoquin, false, true], plazaRoja: [this.M.plazaRoja, false, true], plazaGris: [this.M.plazaGris, false, true], cordon: [this.M.cordon, false, true],
       pasto: [this.M.pasto, false, true], canal: [this.M.canal, false, true], agua: [this.M.agua, false, true],
-      linea: [this.M.linea, false, true], lineaA: [this.M.lineaAmarilla, false, true], cartel: [this.M.cartel, false, false, ['aFondo', 'aLetra']],
+      linea: [this.M.linea, false, true, ['color']], cartel: [this.M.cartel, false, false, ['aFondo', 'aLetra']],
       metalOscuro: [this.M.metalOscuro, true, true], calle: [this.M.calle, false, false], podo: [this.M.podo, false, true],
       peatonal: [this.M.peatonal, false, true], riel: [this.M.riel, false, true],
     };
