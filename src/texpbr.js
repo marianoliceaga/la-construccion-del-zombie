@@ -212,12 +212,14 @@ export function granitico(n = 1024, { seed = 7, tonos = ['#aeaba6', '#a6a29d', '
 }
 
 // ---------------------------------------------------------------- adoquines de piedra de la plaza (aparejo corrido)
-export function adoquinPlaza(n = 1024) {
+// granito: los adoquines grises de los callejones (Vicente López y Planes, junto a la plazoleta Pellegrini)
+const TONOS_GRANITO = ['#8e8b87', '#7f7c79', '#9a9692', '#86817c', '#93908d', '#77736f'];
+export function adoquinPlaza(n = 1024, granito = false) {
   const r = rng(303), { ruido, fbm } = crearRuido(9);
   const L = new Capa(n);
   const filas = 8, cols = 4; // textura = 2,4 m => 30 x 60 cm
   const hF = n / filas, wC = n / cols;
-  const tonos = ['#c9a98a', '#c29c80', '#d1b496', '#b9917a', '#cdb39b', '#bf9a7c'].map(hex);
+  const tonos = (granito ? TONOS_GRANITO : ['#c9a98a', '#c29c80', '#d1b496', '#b9917a', '#cdb39b', '#bf9a7c']).map(hex);
   const piezas = new Map();
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
     const i = y * n + x, u = x / n, v = y / n;
@@ -235,8 +237,8 @@ export function adoquinPlaza(n = 1024) {
     const gr = ruido(u * 260, v * 260, 260);
     const mug = fbm(u, v, 5, 4);
     let c = [p.c[0] + p.v + (gr - 0.5) * 0.07, p.c[1] + p.v + (gr - 0.5) * 0.07, p.c[2] + p.v + (gr - 0.5) * 0.06];
-    c = mezclar(c, hex('#6e5a4a'), sstep(0.5, 0.85, mug) * 0.22 + (1 - bisel) * 0.25);
-    if (junta) c = mezclar(c, hex('#8a7a66'), 0.85);
+    c = mezclar(c, hex(granito ? '#4f4d4b' : '#6e5a4a'), sstep(0.5, 0.85, mug) * 0.22 + (1 - bisel) * 0.25);
+    if (junta) c = mezclar(c, hex(granito ? '#5c5853' : '#8a7a66'), 0.85);
     L.col[i * 3] = c[0]; L.col[i * 3 + 1] = c[1]; L.col[i * 3 + 2] = c[2];
     L.alt[i] = junta ? -0.5 : bisel * 0.35 + ((lx / wC - 0.5) * p.ax + (ly / hF - 0.5) * p.ay) * 0.6 + gr * 0.12;
     L.rug[i] = junta ? 1 : 0.8 + (mug - 0.5) * 0.15;

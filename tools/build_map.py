@@ -230,6 +230,7 @@ trees = []
 lots = []
 plazas = []
 islands = []
+interiores = []  # manzana dentro de la línea de edificación
 
 for f in faces:
     if not f.intersects(WORLD):
@@ -328,6 +329,7 @@ for f in faces:
             continue
 
         blines = polys_of(curb.buffer(-(ACEQ_LIP + ACEQ_W + SIDEWALK), join_style=2))
+        interiores.extend(blines)
         blocks.append({'side': [poly_json(p) for p in polys_of(side)]})
         bid = len(blocks) - 1
         for bl in blines:
@@ -581,6 +583,161 @@ for ls, width, hw, nm, refs in streets:
         tipo = 2 if tipo == 1 else 1
         k += 13.0
 
+# ---------------------------------------------------------------- plazoleta Pellegrini
+# Alem entre Primitivo de la Reta y San Juan; al sur, el callejón adoquinado (Vicente López y Planes).
+# Remodelada en 2020 respetando su fisonomía: solado de baldosas graníticas de 64 panes como las veredas de
+# Alem, fuente y glorieta de mármol blanco de Carrara, pérgolas, bancos y farolas de hierro forjado,
+# balaustrada con cadenas en la entrada, canteros con flores y palmeras.
+# Se arma al final y con su propio azar: el resto del mapa queda idéntico.
+PELL = '160945399'
+pell = next((Polygon([NODES[r] for r in refs]) for wid, t, refs in WAYS if wid == PELL), None)
+pell_det = None
+if pell is not None:
+    callejon = 'Vicente López y Planes'
+    otras = unary_union([ls.buffer(w / 2.0 + ACEQ_LIP + ACEQ_W + SIDEWALK, cap_style=2, join_style=2)
+                         for ls, w, hw, nm, refs in streets if nm != callejon and ls.distance(pell) < 40])
+    calz = unary_union([ls.buffer(w / 2.0, cap_style=2) for ls, w, hw, nm, refs in streets if nm == callejon])
+    pz = pell.intersection(unary_union(all_curbs)).difference(otras).difference(calz)
+    pz = max(polys_of(pz), key=lambda q: q.area).buffer(-0.3, join_style=2).buffer(0.3, join_style=2).simplify(0.2)
+    # lo que había: césped de OSM, lotes, árboles y la acequia y vereda del callejón (la plaza llega al adoquín)
+    grass_out = [g for g in grass_out if Polygon(list(zip(g['o'][0::2], g['o'][1::2]))).intersection(pell).area < 0.5 * pell.area]
+    trees = [t for t in trees if not pz.buffer(0.6).contains(Point(t[0], t[1]))]
+    aceq = [a for a in aceq if not pz.buffer(1.0).contains(Point((a[0] + a[2]) / 2, (a[1] + a[3]) / 2))]
+    bancos = [b for b in bancos if not pz.buffer(0.5).contains(Point(b[0], b[1]))]
+    nuevos = []
+    for lt in lots:
+        lp = Polygon(list(zip(lt['p'][0::2], lt['p'][1::2])))
+        if not lp.intersects(pz):
+            nuevos.append(lt)
+            continue
+        resto = [q for q in polys_of(lp.difference(pz.buffer(0.2, join_style=2))) if q.area > 30 and not q.buffer(-2.2).is_empty]
+        for q in resto:
+            q = q.simplify(0.3)
+            # al sur, sobre el callejón, viviendas bajas
+            nuevos.append(dict(lt, p=ring(q.exterior.coords), f=min(lt['f'], 2) if lt['f'] else 0))
+    lots = nuevos
+    for b in blocks:
+        lados = []
+        for sd in b['side']:
+            g = Polygon(list(zip(sd['o'][0::2], sd['o'][1::2])), [list(zip(h[0::2], h[1::2])) for h in sd.get('h', [])])
+            if g.intersects(pz):
+                lados += [poly_json(q) for q in polys_of(g.buffer(0).difference(pz)) if q.area > 1]
+            else:
+                lados.append(sd)
+        b['side'] = lados
+    plazas.append({'name': 'Plazoleta Pellegrini', 'side': [poly_json(pz)], 'inner': None})
+
+    # marco local: s a lo largo de Alem (hacia San Juan), t hacia el callejón
+    ex = list(pz.exterior.coords)
+    norte = max(zip(ex, ex[1:]), key=lambda ab: (math.dist(*ab) > 30, (ab[0][1] + ab[1][1]) / 2))  # el borde sobre Alem
+    a0, b0 = sorted(norte, key=lambda q: q[0])
+    L0 = math.dist(a0, b0)
+    ux, uy = (b0[0] - a0[0]) / L0, (b0[1] - a0[1]) / L0
+    nx, ny = uy, -ux
+    P = lambda s, t: (a0[0] + ux * s + nx * t, a0[1] + uy * s + ny * t)
+    st = lambda x, y: ((x - a0[0]) * ux + (y - a0[1]) * uy, (x - a0[0]) * nx + (y - a0[1]) * ny)
+    PZ_ST = Polygon([st(x, y) for x, y in ex])
+    s0, t0, s1, t1 = PZ_ST.bounds
+
+    def hondo(s):  # borde sur (callejón) en s
+        cut = PZ_ST.intersection(LineString([(s, -5), (s, 60)]))
+        return cut.bounds[3] if not cut.is_empty else 0
+    # eje mayor entre las dos entradas laterales, a media profundidad
+    eW = (s0 + 0.5, hondo(s0 + 1.0) / 2)
+    sE = max(x for x, y in PZ_ST.exterior.coords if y < 2)  # esquina NE
+    eE = (sE - 2.0, hondo(sE - 2.0) / 2)
+    ang_eje = math.atan2(eE[1] - eW[1], eE[0] - eW[0])
+    def eje(s):
+        return eW[1] + (s - eW[0]) * math.tan(ang_eje)
+    sF = s0 + (s1 - s0) * 0.5
+    F = (sF, eje(sF))  # fuente: en el cruce del eje con el paso de Alem al callejón
+    RP = 5.4  # explanada de la fuente
+    eje_ln = LineString([(s0 - 3, eje(s0 - 3)), (s1 + 3, eje(s1 + 3))])
+    cruz = LineString([(sF, -3), (sF, hondo(sF) + 3)])
+    pisado = unary_union([eje_ln.buffer(1.7, cap_style=2), cruz.buffer(1.3, cap_style=2), Point(F).buffer(RP, 24)])
+    canteros = [q for q in polys_of(PZ_ST.buffer(-0.55, join_style=2).difference(pisado)) if q.area > 6]
+    rp = random.Random(1929)  # año de su inauguración
+    ag = lambda o: [v for s, t in o for v in (rnd(P(s, t)[0]), rnd(P(s, t)[1]))]
+    for q in canteros:
+        q = q.buffer(-0.25, join_style=1).buffer(0.25, join_style=1) if not q.buffer(-0.25).is_empty else q
+        if q.is_empty:
+            continue
+        grass_out.append({'o': ag(list(q.exterior.coords)[:-1])})
+    # fuente octogonal de mármol de Carrara, con taza central
+    agua = Polygon([(F[0] + math.cos(k * math.pi / 4 + math.pi / 8) * 2.45, F[1] + math.sin(k * math.pi / 4 + math.pi / 8) * 2.45) for k in range(8)])
+    agua_m = Polygon([P(s, t) for s, t in agua.exterior.coords])
+    water.append(agua_m)
+    fx, fy = P(*F)
+    plaza_det['fuentes'].append({'k': 'carrara', 'x': rnd(fx), 'y': rnd(fy), 'o': ring(agua_m.exterior.coords)})
+    # pérgolas de columnas de mármol y vigas de hierro, sobre el eje, una de cada lado de la fuente
+    per = []
+    for sc in (s0 + (sF - s0) * 0.38, sF + (s1 - sF) * 0.6):
+        x, y = P(sc, eje(sc))
+        per.append([rnd(x), rnd(y), round(math.atan2(uy, ux) + ang_eje * -1 + 0.0, 4), 9.0, 3.3])
+    # entradas: Alem (principal, con las cadenas), callejón, Primitivo de la Reta y San Juan
+    ents = {'N': (sF, 0.0, 3.2), 'S': (sF, hondo(sF), 2.6), 'W': (eW[0] - 0.5, eW[1], 3.4), 'E': (sE + 1, eE[1], 3.4)}
+    huecos = unary_union([Point(s, t).buffer(w / 2 + 0.2, 8) for s, t, w in ents.values()])
+    anillo = PZ_ST.buffer(-0.25, join_style=2).exterior
+    bal = []
+    resto = anillo.difference(huecos)
+    for ln in (resto.geoms if hasattr(resto, 'geoms') else [resto]):
+        if isinstance(ln, LineString) and ln.length > 1:
+            bal.append(ag(list(ln.coords)))
+    # cadenas de la entrada principal: de los pilares de la balaustrada a dos bolardos sobre la vereda de Alem
+    cad = []
+    for sg in (-1, 1):
+        sx = sF + sg * (3.2 / 2 + 0.25)
+        x0_, y0_ = P(sx, 0.25)
+        x1_, y1_ = P(sx + sg * 0.6, -2.1)
+        cad.append([rnd(x0_), rnd(y0_), rnd(x1_), rnd(y1_)])
+    # flores en el borde de los canteros (geranios, petunias, copetes, lavanda)
+    flores = []
+    for q in canteros:
+        bq = q.buffer(-0.5, join_style=2)
+        for g in polys_of(bq):
+            ln = g.exterior
+            d = 0.3
+            while d < ln.length - 0.6:
+                p0, p1 = ln.interpolate(d), ln.interpolate(min(ln.length, d + 1.0))
+                if PZ_ST.exterior.distance(p0) < 1.2 or PZ_ST.exterior.distance(p1) < 1.2:
+                    d += 1.05  # contra la balaustrada, césped solo: las flores bordean los senderos
+                    continue
+                (xa, ya), (xb, yb) = P(p0.x, p0.y), P(p1.x, p1.y)
+                flores.append([rnd((xa + xb) / 2), rnd((ya + yb) / 2), round(math.atan2(yb - ya, xb - xa), 3),
+                               round(math.hypot(xb - xa, yb - ya), 2), rp.randrange(4)])
+                d += 1.05
+    # palmeras: cuatro en diagonal alrededor de la fuente y una en cada extremo
+    cands = [(F[0] + math.cos(a) * 7.6, F[1] + math.sin(a) * 7.6) for a in (0.7, 2.44, 3.84, 5.58)]
+    cands += [(s0 + 6, eje(s0 + 6) + 4.2), (s1 - 9, eje(s1 - 9) + 6.5), (s1 - 9, eje(s1 - 9) - 4.0)]
+    for c in cands:
+        if any(q.buffer(-1.1).contains(Point(c)) for q in canteros):
+            x, y = P(*c)
+            trees.append([rnd(x), rnd(y), round(rp.uniform(1.05, 1.3), 2), 3])
+    # bancos de hierro forjado: rodeando la fuente y bajo las pérgolas, mirando al paso
+    def banco(s, t, ds, dt):
+        x, y = P(s, t)
+        dx, dy = ux * ds + nx * dt, uy * ds + ny * dt
+        bancos.append([rnd(x), rnd(y), round(math.atan2(dx, -dy), 3), 4])
+    for a in (0.785, 2.356, 3.927, 5.498):
+        banco(F[0] + math.cos(a) * 4.5, F[1] + math.sin(a) * 4.5, -math.cos(a), -math.sin(a))
+    for px_, py_, ang_, Lp, Wp in per:
+        sc, tc = st(px_, py_)
+        for k in (-1, 1):
+            for sg in (-1, 1):
+                banco(sc + k * 2.3, tc + sg * 1.15, 0, -sg)
+    # farolas: en las bocas del paso transversal, en la entrada principal y en las laterales
+    far = []
+    for sg in (-1, 1):
+        for tt in (F[1] - RP - 0.4, F[1] + RP + 0.4):
+            far.append((F[0] + sg * 1.9, tt))
+        far.append((sF + sg * 2.4, 1.0))
+    far += [(eW[0] + 1.6, eW[1] - 2.2), (eE[0] - 1.4, eE[1] + 2.2)]
+    for s, t in far:
+        x, y = P(s, t)
+        plaza_det['faroles'].append([rnd(x), rnd(y), 'pellegrini'])
+    plaza_det['pellegrini'] = {'bal': bal, 'cad': cad, 'per': per, 'flores': flores}
+    print('pellegrini', round(pz.area), 'canteros', len(canteros), 'flores', len(flores), 'bancos', 12, 'tramos', len(bal))
+
 # ---------------------------------------------------------------- intersecciones y grafo
 deg = defaultdict(set)
 node_streets = defaultdict(set)
@@ -664,8 +821,17 @@ curbs_u = unary_union(all_curbs)
 asphalt = ground.difference(curbs_u)
 ped_area = ped_roads.intersection(asphalt)
 asphalt = asphalt.difference(ped_roads)
+# callejones adoquinados (living_street de adoquín: el de la plazoleta Pellegrini, el pasaje Rubén Lemos)
+SETT = [(t.get('name', ''), LineString([NODES[r] for r in refs])) for wid, t, refs in WAYS
+        if t.get('highway') == 'living_street' and t.get('surface') == 'sett' and len(refs) > 1]
+SETT_N = {nm for nm, ln in SETT}
+adoq = unary_union([ln.buffer(WIDTH['living_street'] / 2.0, cap_style=2, join_style=2, mitre_limit=3) for nm, ln in SETT]).intersection(asphalt) if SETT else Polygon()
+asphalt = asphalt.difference(adoq)
 print('asfalto', len(polys_of(asphalt)))
 
+for so in street_out:
+    if so['t'] == 'liv' and names[so['n']] in SETT_N:
+        so['a'] = 1  # adoquín: sin líneas pintadas
 out = {
     'origin': [LAT0, LON0], 'play': PLAY, 'names': names,
     'streets': street_out, 'blocks': blocks, 'plazas': plazas,
@@ -674,6 +840,7 @@ out = {
     'water': [poly_json(p) for p in water], 'bancos': bancos, 'plazaDet': plaza_det, 'inters': inter_out, 'shops': shops,
     'landmarks': landmarks, 'asphalt': [poly_json(p) for p in polys_of(asphalt) if p.area > 2],
     'ped': [poly_json(p) for p in polys_of(ped_area) if p.area > 2],
+    'adoq': [poly_json(p) for p in polys_of(adoq) if p.area > 2],
 }
 with open(OUT, 'w') as fh:
     json.dump(out, fh, separators=(',', ':'), ensure_ascii=False)
