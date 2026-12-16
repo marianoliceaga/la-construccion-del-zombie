@@ -29,6 +29,10 @@ vec3 perturbar(vec3 sp, vec3 n, float h, float fd){
   vec3 r1 = cross(sy, n), r2 = cross(n, sx);
   float det = dot(sx, r1) * fd;
   vec3 g = sign(det) * (dh.x * r1 + dh.y * r2);
+  // en bordes más finos que un píxel la derivada salta por bloques de 2x2 y deja líneas punteadas:
+  // se limita la inclinación de la normal (~30°)
+  float lg = length(g), lim = 0.55 * abs(det);
+  g *= lg > lim ? lim / lg : 1.0;
   return normalize(abs(det) * n - g);
 }
 // Interior de un ambiente visto a través del vidrio.
@@ -312,7 +316,12 @@ float fRough = 0.9; float fMetal = 0.0; vec3 fEmis = vec3(0.0); float fAlt = 0.0
             vec2 pv = vec2(xm, ym) + corr * 0.15;
             float enVano = caja(pv, vec2(X0, Y0), vec2(X1, Y1), vec2(0.01));
             float sombraVano = (1.0 - enVano) * alSol;
-            if (ven > 0.001) {
+            if (ven > 0.001 && lod < 0.01) {
+              // ventana lejana (menos de un par de píxeles por vano): solo el promedio de vidrio y pared,
+              // sin el interior con paralaje, que es lo más caro del shader
+              col = mix(pared, vec3(0.08, 0.09, 0.1), ww * (wy1 - wy0) * 0.8);
+              fEmis = vec3(0.0);
+            } else if (ven > 0.001) {
               vec3 V = normalize(vPosW - cameraPosition);
               vec3 d = vec3(dot(V, T), V.y, dot(V, Nw));
               float lit = step(0.78, h);

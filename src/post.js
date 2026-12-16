@@ -68,7 +68,9 @@ export class Post {
     this.activo = Q.post !== 'no';
     if (!this.activo) return;
     const tam = renderer.getDrawingBufferSize(new THREE.Vector2());
-    const rt = new THREE.WebGLRenderTarget(tam.x, tam.y, { type: THREE.HalfFloatType, samples: Q.aa ? 4 : 0 });
+        // MSAA con búfer de medio flotante es caro en las GPU de celular (ancho de banda): ahí se usa FXAA
+    const msaa = Q.aa && !Q.movil;
+    const rt = new THREE.WebGLRenderTarget(tam.x, tam.y, { type: THREE.HalfFloatType, samples: msaa ? 4 : 0 });
     const c = new EffectComposer(renderer, rt);
     c.addPass(new RenderPass(scene, camara));
     if (Q.post === 'alta') {
@@ -101,7 +103,7 @@ export class Post {
     if (Q.post === 'baja') { grado.uniforms.uAberr.value = 0; grado.uniforms.uGrano.value = 0.02; }
     c.addPass(grado);
     this.grado = grado;
-    if (!Q.aa) c.addPass(new FXAAPass());
+    if (!msaa) c.addPass(new FXAAPass());
     else if (Q.post === 'alta') c.addPass(new SMAAPass());
     this.composer = c;
     this.ajustar();

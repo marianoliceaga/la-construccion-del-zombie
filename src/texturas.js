@@ -26,6 +26,15 @@ function tex(canvas, { repeat = true, srgb = true, aniso = 8 } = {}) {
   return t;
 }
 
+// copia reducida de un lienzo (atlas de carteles en calidades bajas: un cuarto de memoria de video)
+function reducir(c, f) {
+  if (f >= 1) return c;
+  const [d, x] = lienzo(Math.round(c.width * f), Math.round(c.height * f));
+  x.imageSmoothingQuality = 'high';
+  x.drawImage(c, 0, 0, d.width, d.height);
+  return d;
+}
+
 function ruido(ctx, w, h, n, colores, rmin, rmax, alpha, r) {
   for (let i = 0; i < n; i++) {
     ctx.globalAlpha = alpha * (0.4 + r() * 0.6);
@@ -110,19 +119,52 @@ export function texPasto() {
 export function texDeCanvas(c) { return tex(c); }
 export function texCorteza() { return tex(lienzoCorteza()); }
 export function lienzoCorteza() {
-  // corteza de plátano: manchas claras y verdosas
+  // corteza: placas verticales separadas por grietas sinuosas (morera, fresno) con algunas
+  // manchas lisas de plátano; el color de cada especie lo pone el tinte de la instancia
   const r = rng(41);
-  const [c, x] = lienzo(256);
-  x.fillStyle = '#a49a7e'; x.fillRect(0, 0, 256, 256);
-  const cols = ['#d8d2b4', '#8f8a62', '#6f6a4c', '#c7bd95', '#9aa07a', '#e4dcc0'];
+  const N = 512;
+  const [c, x] = lienzo(N);
+  x.fillStyle = '#a39a86'; x.fillRect(0, 0, N, N);
+  // variación de tono en placas grandes
+  for (let i = 0; i < 90; i++) {
+    x.globalAlpha = 0.18 + r() * 0.2;
+    x.fillStyle = ['#b8b09a', '#8e8573', '#9d9a80', '#c4bba2', '#857b69'][(r() * 5) | 0];
+    const cx = r() * N, cy = r() * N, w = 14 + r() * 40, h = 40 + r() * 120;
+    for (const dx of [-N, 0, N]) for (const dy of [-N, 0, N]) {
+      x.beginPath(); x.ellipse(cx + dx, cy + dy, w, h, (r() - 0.5) * 0.2, 0, 7); x.fill();
+    }
+  }
+  // grietas: líneas verticales sinuosas que se bifurcan, oscuras con un borde claro
+  const grieta = (x0, ancho) => {
+    let px = x0, py = -20;
+    const puntos = [[px, py]];
+    while (py < N + 20) { py += 10 + r() * 16; px += (r() - 0.5) * 9; puntos.push([px, py]); }
+    for (const dx of [-N, 0, N]) {
+      x.globalAlpha = 0.35; x.strokeStyle = '#d6ceb6'; x.lineWidth = ancho + 2.5;
+      x.beginPath(); puntos.forEach(([u, v], k) => (k ? x.lineTo(u + dx + 1.5, v) : x.moveTo(u + dx + 1.5, v))); x.stroke();
+      x.globalAlpha = 0.85; x.strokeStyle = '#3a3329'; x.lineWidth = ancho;
+      x.beginPath(); puntos.forEach(([u, v], k) => (k ? x.lineTo(u + dx, v) : x.moveTo(u + dx, v))); x.stroke();
+    }
+  };
+  x.lineJoin = 'round'; x.lineCap = 'round';
+  for (let i = 0; i < 34; i++) grieta(r() * N, 1.5 + r() * 3.5);
+  // fisuras horizontales cortas entre placas
+  x.strokeStyle = '#4a4134';
   for (let i = 0; i < 160; i++) {
-    x.globalAlpha = 0.5 + r() * 0.5;
-    x.fillStyle = cols[(r() * cols.length) | 0];
-    x.beginPath();
-    const cx = r() * 256, cy = r() * 256;
-    x.moveTo(cx, cy);
-    for (let k = 0; k < 7; k++) x.lineTo(cx + (r() - 0.5) * 50, cy + (r() - 0.5) * 70);
-    x.fill();
+    x.globalAlpha = 0.5; x.lineWidth = 1 + r() * 1.5;
+    const px = r() * N, py = r() * N, l = 4 + r() * 12;
+    x.beginPath(); x.moveTo(px, py); x.lineTo(px + l, py + (r() - 0.5) * 4); x.stroke();
+  }
+  // manchas lisas (plátano) y líquenes
+  for (let i = 0; i < 18; i++) {
+    x.globalAlpha = 0.25 + r() * 0.2;
+    x.fillStyle = ['#dcd6bc', '#b9b48e', '#cfc8a8'][(r() * 3) | 0];
+    x.beginPath(); x.ellipse(r() * N, r() * N, 10 + r() * 26, 14 + r() * 34, r() * 3, 0, 7); x.fill();
+  }
+  for (let i = 0; i < 260; i++) {
+    x.globalAlpha = 0.4 + r() * 0.4;
+    x.fillStyle = ['#a8ad7a', '#c9c7a0', '#7d8a5a'][(r() * 3) | 0];
+    x.beginPath(); x.arc(r() * N, r() * N, 0.8 + r() * 2.2, 0, 7); x.fill();
   }
   x.globalAlpha = 1;
   return c;
@@ -153,6 +195,71 @@ export function texHojas() {
     hoja(r() * 512, r() * 512, 16 + r() * 20, r() * 6.28);
   }
   return tex(c);
+}
+
+// Ramillete de hojas para las copas: ramitas que salen de abajo al centro, hojas ovadas con nervadura y luz,
+// recortado con transparencia (cada racimo de la copa son 3 planos cruzados con esta textura)
+export function texRamillete() {
+  const r = rng(77);
+  const N = 512;
+  const [c, x] = lienzo(N);
+  x.clearRect(0, 0, N, N);
+  const base = [N / 2, N - 8];
+  // ramitas
+  x.lineCap = 'round';
+  const ramas = [];
+  for (let k = 0; k < 9; k++) {
+    let a = -Math.PI / 2 + (k - 4) * 0.27 + (r() - 0.5) * 0.18;
+    let px = base[0], py = base[1];
+    const L = N * (0.62 + r() * 0.3), pasos = 14;
+    x.strokeStyle = '#4b3b2a';
+    for (let i = 0; i < pasos; i++) {
+      const nx = px + Math.cos(a) * L / pasos, ny = py + Math.sin(a) * L / pasos;
+      x.lineWidth = 5 * (1 - i / pasos) + 1;
+      x.beginPath(); x.moveTo(px, py); x.lineTo(nx, ny); x.stroke();
+      px = nx; py = ny; a += (r() - 0.5) * 0.16;
+      if (i > 2) ramas.push([px, py, a]);
+    }
+  }
+  const tonos = [[82, 118, 40], [96, 132, 46], [70, 104, 34], [110, 142, 52], [88, 124, 38], [62, 92, 30], [120, 148, 58]];
+  const hoja = (cx, cy, ang, lar) => {
+    const t = tonos[(r() * tonos.length) | 0];
+    const k = 0.8 + r() * 0.35;
+    const an = lar * (0.45 + r() * 0.15);
+    x.save(); x.translate(cx, cy); x.rotate(ang);
+    const g = x.createLinearGradient(0, -an, 0, an);
+    g.addColorStop(0, `rgb(${t[0] * k * 1.18 | 0},${t[1] * k * 1.15 | 0},${t[2] * k | 0})`);
+    g.addColorStop(1, `rgb(${t[0] * k * 0.72 | 0},${t[1] * k * 0.75 | 0},${t[2] * k * 0.7 | 0})`);
+    x.fillStyle = g;
+    x.beginPath();
+    x.moveTo(0, 0);
+    x.bezierCurveTo(lar * 0.3, -an, lar * 0.8, -an * 0.6, lar, 0);
+    x.bezierCurveTo(lar * 0.8, an * 0.6, lar * 0.3, an, 0, 0);
+    x.fill();
+    // nervadura central
+    x.strokeStyle = `rgba(${Math.min(255, t[0] * 1.6) | 0},${Math.min(255, t[1] * 1.45) | 0},${t[2] * 1.2 | 0},0.55)`;
+    x.lineWidth = 1;
+    x.beginPath(); x.moveTo(lar * 0.05, 0); x.lineTo(lar * 0.85, 0); x.stroke();
+    x.restore();
+  };
+  // hojas a lo largo de las ramitas, alternadas
+  for (const [px, py, a] of ramas) {
+    for (const lado of [-1, 1]) {
+      if (r() < 0.15) continue;
+      hoja(px, py, a + lado * (0.6 + r() * 0.5), 22 + r() * 18);
+    }
+  }
+  // relleno: hojas sueltas dentro del óvalo, más ralas en el borde
+  for (let i = 0; i < 520; i++) {
+    const u = r() * 2 - 1, v = r() * 2 - 1;
+    const d = u * u + v * v;
+    if (d > 1 || r() < d * 0.75) continue;
+    const px = N / 2 + u * N * 0.43, py = N * 0.47 + v * N * 0.43;
+    const a = Math.atan2(py - base[1], px - base[0]) + (r() - 0.5) * 1.6;
+    hoja(px, py, a, 20 + r() * 18);
+  }
+  const t = tex(c, { repeat: false });
+  return t;
 }
 
 export function texFlores(colores, fondo = '#2f4a1c', seed = 61) {
@@ -256,7 +363,7 @@ export const RUBROS = {
   vinoteca: ['VINOTECA', '#5b0e2d', '#f3d9a4', '🍷'],
 };
 
-export function atlasCarteles() {
+export function atlasCarteles(escala = 1) {
   const claves = Object.keys(RUBROS);
   const W = 512, H = 128, COLS = 4;
   const filas = Math.ceil(claves.length / COLS);
@@ -275,7 +382,7 @@ export function atlasCarteles() {
     x.fillText(full, cx + W / 2, cy + H / 2 + 4);
     uv[k] = [(i % COLS) / COLS, 1 - (Math.floor(i / COLS) + 1) / filas, 1 / COLS, 1 / filas];
   });
-  const t = tex(c, { repeat: false });
+  const t = tex(reducir(c, escala), { repeat: false });
   return { textura: t, uv };
 }
 
@@ -291,7 +398,7 @@ export function abreviar(n) {
 }
 
 // Atlas de nombres de calles (carteles de esquina)
-export function atlasCalles(nombres) {
+export function atlasCalles(nombres, escala = 1) {
   const W = 512, H = 80, COLS = 4;
   const filas = Math.ceil(nombres.length / COLS);
   const [c, x] = lienzo(W * COLS, Math.max(H, H * filas));
@@ -308,7 +415,7 @@ export function atlasCalles(nombres) {
     x.fillText(t, cx + W / 2, cy + H / 2 + 2);
     uv.push([(i % COLS) / COLS, 1 - (Math.floor(i / COLS) + 1) / filas, 1 / COLS, 1 / filas]);
   });
-  return { textura: tex(c, { repeat: false }), uv };
+  return { textura: tex(reducir(c, escala), { repeat: false }), uv };
 }
 
 // Trencadís de los maceteros de la peatonal Sarmiento: venecitas y azulejos partidos de colores con pastina blanca.

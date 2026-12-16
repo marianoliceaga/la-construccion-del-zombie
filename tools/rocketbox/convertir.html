@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Conversor Rocketbox → GLB</title></head>
+<body><pre id="out"></pre>
+<script type="module">
+// Convierte avatares de Microsoft Rocketbox (FBX + TGA, licencia MIT) en GLB livianos para el juego:
+// - una sola malla y un solo material (atlas de color con alfa + atlas de normales, en WebP)
+// - vértices soldados e indexados
+// - las animaciones van aparte, en un GLB con el esqueleto solo, sin desplazamiento de la raíz
+// Uso: servir las carpetas de Rocketbox con CORS (ver tools/rocketbox/LEEME.md) y abrir esta página con vite.
+import * as THREE from 'three';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { TGALoader } from 'three/addons/loaders/TGALoader.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+
+const FUENTE = new URLSearchParams(location.search).get('fuente') || 'http://127.0.0.1:5181/';
+const out = [];
+const log = (...a) => { out.push(a.join(' ')); document.getElementById('out').textContent = out.join('\n'); };
+
+const cargar = (url, recursos) => new Promise((res, rej) => {
+  const m = new THREE.LoadingManager();
+  m.addHandler(/\.tga$/i, new TGALoader(m));
+  const l = new FBXLoader(m);
+  if (recursos) l.setResourcePath(recursos);
+  // resolver cuando terminaron también las texturas
+  let obj = null;
+  m.onLoad = () => (obj ? res(obj) : setTimeout(() => res(obj), 0));
+  m.onError = (u) => console.warn('no se pudo cargar', u);
+  l.load(url, (o) => { obj = o; }, undefined, rej);
+});
+
+// imagen de una textura (DataTexture de TGALoader o imagen) → canvas
+function aCanvas(tex) {
+  const img = tex.image;
+  const c = document.createElement('canvas');
+  c.width = img.width; c.height = img.height;
+  const g = c.getContext('2d');
+  if (img.data) {
+    const d = new ImageData(img.width, img.height);
+    const src = img.data;
+    if (src.length === img.width * img.height * 4) d.data.set(src);
+    else for (let i = 0, j = 0; i < d.data.length; i += 4, j += 3) { d.data[i] = src[j]; d.data[i + 1] = src[j + 1]; d.data[i + 2] = src[j + 2]; d.data[i + 3] = 255; }
+    g.putImageData(d, 0, 0);
+  } else g.drawImage(img, 0, 0);
+  return c;
+}
+
+// atlas: cuerpo S×S a la izquierda, cabeza S/2 arriba a la derecha, opacidad (pelo/pestañas) S/2 abajo a la derecha
+function tiles(S) {
+  const P = 4; // margen en píxeles para que los mipmaps no se mezclen entre baldosas
+  const h = S / 2;
+  return {
+    W: S + h, H: S,
+    body: { x: P, y: P, w: S - 2 * P, h: S - 2 * P },
+    head: { x: S + P, y: P, w: h - 2 * P, h: h - 2 * P },
+    opacity: { x: S + P, y: h + P, w: h - 2 * P, h: h - 2 * P },
+  };
+}
+
+function dibujar(g, canvas, r, sinAlfa) {
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  // dibuja con un borde extra replicado para el margen
+  g.drawImage(canvas, r.x - 4, r.y - 4, r.w + 8, r.h + 8);
+  g.drawImage(canvas, r.x, r.y, r.w, r.h);
+  if (sinAlfa) {
+    const d = g.getImageData(r.x - 4, r.y - 4, r.w + 8, r.h + 8);
+    for (let i = 3; i < d.data.length; i += 4) d.data[i] = 255;
+    g.putImageData(d, r.x - 4, r.y - 4);
+  }
+}
+
+// textura de opacidad (pelo, pestañas) → canvas con el color intacto.
+// El canvas guarda el color premultiplicado: con alfa 0 se pierde y los mechones quedan con borde negro.
+// Por eso se guarda alfa' = 128 + alfa/2 (el material corta en 0.75) y el color nunca queda bajo alfa 0.
+function conAlfa(colorTex, alfaTex) {
+  const img = colorTex.image, W = img.width, H = img.height;
+  const n = W * H, src = img.data, ca = src.length === n * 4 ? 4 : 3;
+  let fuente = null, paso = 4, canal = 3;
+  if (ca === 4) {
+    let mn = 255, mx = 0;
+    for (let i = 3; i < src.length; i += 4) { mn = Math.min(mn, src[i]); mx = Math.max(mx, src[i]); }
+    if (mx - mn > 20) fuente = src;
+  }
+  let info = 'alfa propio';
+  if (!fuente && alfaTex && alfaTex.image.data && alfaTex.image.width === W) {
+    const as = alfaTex.image.data; paso = as.length === n * 4 ? 4 : 3;
+    let mn = 255, mx = 0;
+    if (paso === 4) for (let i = 3; i < as.length; i += 4) { mn = Math.min(mn, as[i]); mx = Math.max(mx, as[i]); }
+    canal = paso === 4 && mx - mn > 20 ? 3 : 0;
+    fuente = as; info = canal === 3 ? 'alfa del mapa de opacidad' : 'luminancia del mapa de opacidad';
+  }
+  if (!fuente) { fuente = src; paso = ca; canal = 0; info = 'luminancia del color'; }
+  const d = new ImageData(W, H);
+  for (let i = 0; i < n; i++) {
+    d.data[i * 4] = src[i * ca]; d.data[i * 4 + 1] = src[i * ca + 1]; d.data[i * 4 + 2] = src[i * ca + 2];
+    d.data[i * 4 + 3] = 128 + fuente[i * paso + canal] / 2;
+  }
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  c.getContext('2d').putImageData(d, 0, 0);
+  return { c, info };
+}
+
+function remapearUV(uv, r, A, flipY) {
+  return (u, v) => {
+    const x = (r.x + u * r.w) / A.W;
+    const y = flipY ? 1 - (r.y + (1 - v) * r.h) / A.H : (r.y + v * r.h) / A.H;
+    return [x, y];
+  };
+}
+
+async function convertirAvatar(nombre, S) {
+  const g = await cargar(FUENTE + nombre + '/' + nombre + '.fbx', FUENTE + nombre + '/Textures/');
+  let malla = null;
+  g.traverse((o) => { if (o.isSkinnedMesh) malla = o; });
+  const mats = Array.isArray(malla.material) ? malla.material : [malla.material];
+  const tipoDe = (m) => /opacity/i.test(m.name) ? 'opacity' : /head/i.test(m.name) ? 'head' : 'body';
+  const A = tiles(S);
+  const flipY = mats[0].map.flipY;
+
+  // atlas de color y normales
+  const cc = document.createElement('canvas'); cc.width = A.W; cc.height = A.H;
+  const nc = document.createElement('canvas'); nc.width = A.W; nc.height = A.H;
+  const gc = cc.getContext('2d'), gn = nc.getContext('2d');
+  gc.fillStyle = '#808080'; gc.fillRect(0, 0, A.W, A.H);
+  gn.fillStyle = 'rgb(128,128,255)'; gn.fillRect(0, 0, A.W, A.H);
+  for (const m of mats) {
+    const t = tipoDe(m), r = A[t];
+    if (t === 'opacity') {
+      const { c, info } = conAlfa(m.map, m.alphaMap && m.alphaMap !== m.map ? m.alphaMap : null);
+      log('  opacidad', m.map.image.width, info);
+      gc.fillStyle = 'rgba(60,45,35,0.5)';
+      gc.clearRect(r.x - 4, r.y - 4, r.w + 8, r.h + 8);
+      gc.fillRect(r.x - 4, r.y - 4, r.w + 8, r.h + 8);
+      dibujar(gc, c, r, false);
+    } else {
+      dibujar(gc, aCanvas(m.map), r, true);
+      if (m.normalMap) dibujar(gn, aCanvas(m.normalMap), r, true);
+      log('  ', t, 'color', m.map.image.width, 'normal', m.normalMap?.image.width);
+    }
+  }
+
+  // geometría: reordenar por material, remapear UV al atlas
+  const geo = malla.geometry;
+  const pos = geo.attributes.position;
+  const n = geo.index ? geo.index.count : pos.count;
+  const idx = (i) => (geo.index ? geo.index.getX(i) : i);
+  const nombres = Object.keys(geo.attributes);
+  const datos = Object.fromEntries(nombres.map((k) => [k, []]));
+  const uv = geo.attributes.uv;
+  let fuera = 0;
+  const grupos = geo.groups.length ? geo.groups : [{ start: 0, count: n, materialIndex: 0 }];
+  for (const gr of grupos) {
+    const t = tipoDe(mats[gr.materialIndex]);
+    const mapa = remapearUV(uv, A[t], A, flipY);
+    for (let i = gr.start; i < gr.start + gr.count; i++) {
+      const j = idx(i);
+      for (const k of nombres) {
+        const at = geo.attributes[k];
+        if (k === 'uv') {
+          let u = at.getX(j), v = at.getY(j);
+          if (u < -0.001 || u > 1.001 || v < -0.001 || v > 1.001) fuera++;
+          u = Math.min(1, Math.max(0, u)); v = Math.min(1, Math.max(0, v));
+          datos.uv.push(...mapa(u, v));
+        } else for (let c = 0; c < at.itemSize; c++) datos[k].push(at.array[j * at.itemSize + c]);
+      }
+    }
+  }
+  if (fuera) log('  ¡UV fuera de 0..1!', fuera);
+  let nueva = new THREE.BufferGeometry();
+  for (const k of nombres) {
+    const at = geo.attributes[k];
+    const Arr = k === 'skinIndex' ? Uint16Array : Float32Array;
+    nueva.setAttribute(k, new THREE.BufferAttribute(new Arr(datos[k]), at.itemSize, at.normalized));
+  }
+  nueva = mergeVertices(nueva, 1e-4);
+  log('  vértices', pos.count, '→', nueva.attributes.position.count, 'tris', nueva.index.count / 3);
+
+  const mapa = new THREE.CanvasTexture(cc);
+  mapa.flipY = flipY; mapa.colorSpace = THREE.SRGBColorSpace; mapa.userData.mimeType = 'image/webp';
+  const normal = new THREE.CanvasTexture(nc);
+  normal.flipY = flipY; normal.userData.mimeType = 'image/webp';
+  const mat = new THREE.MeshStandardMaterial({
+    name: nombre, map: mapa, normalMap: normal, roughness: 0.72, metalness: 0, alphaTest: 0.75, side: THREE.DoubleSide,
+  });
+  malla.geometry = nueva;
+  malla.material = mat;
+  malla.name = 'cuerpo';
+  g.name = nombre;
+  // sacar nodos que no sirven
+  const sobra = [];
+  g.traverse((o) => { if (o.isLight || o.name === 'Bip01_Footsteps') sobra.push(o); });
+  for (const o of sobra) o.removeFromParent();
+  const glb = await new GLTFExporter().parseAsync(g, { binary: true });
+  return glb;
+}
+
+// ---------------------------------------------------------------- animaciones
+const CLIPS = {
+  quieto: 'anim/m_idle_breathe_01.fbx',
+  caminar: 'anim/m_walk_neutral_01.fbx',
+  correr: 'anim/m_run_neutral_01.fbx',
+  sprint: 'anim/m_run_fast_01.fbx',
+  zombie: 'anim/m_walk_drunk.fbx',
+  rengo: 'anim/m_walk_bruised.fbx',
+};
+
+async function convertirAnimaciones() {
+  let portador = null;
+  const clips = [];
+  const vel = {};
+  for (const [nombre, url] of Object.entries(CLIPS)) {
+    let a;
+    try { a = await cargar(FUENTE + url); } catch (e) { log('  falta', url); continue; }
+    if (!portador) portador = a;
+    const c = a.animations[0];
+    const pistas = [];
+    for (const t of c.tracks) {
+      const [nodo, prop] = t.name.split('.');
+      if (nodo === 'Bip01_Footsteps' || prop === 'scale') continue;
+      if (prop === 'position' && nodo !== 'Bip01') continue;
+      if (t.name === 'Bip01.position') {
+        const v = t.values, k = v.length / 3, d = c.duration;
+        const x0 = v[0], z0 = v[2], x1 = v[v.length - 3], z1 = v[v.length - 1];
+        vel[nombre] = +(Math.hypot(x1 - x0, z1 - z0) / 100 / d).toFixed(3);
+        for (let i = 0; i < k; i++) {
+          const f = t.times[i] / d;
+          v[i * 3] -= x0 + (x1 - x0) * f;
+          v[i * 3 + 2] -= z0 + (z1 - z0) * f;
+        }
+      }
+      if (t.name === 'Bip01.quaternion') {
+        const q0 = new THREE.Quaternion().fromArray(t.values, 0), q1 = new THREE.Quaternion().fromArray(t.values, t.values.length - 4);
+        log('  ', nombre, 'giro de la raíz', (q0.angleTo(q1) * 57.3).toFixed(1) + '°');
+      }
+      pistas.push(t);
+    }
+    const nuevo = new THREE.AnimationClip(nombre, c.duration, pistas);
+    nuevo.optimize();
+    clips.push(nuevo);
+    log('  clip', nombre, c.duration.toFixed(2) + 's', 'pistas', pistas.length, 'vel', vel[nombre] ?? 0, 'm/s');
+  }
+  // esqueleto solo, sin mallas
+  const quitar = [];
+  portador.traverse((o) => { if (o.isMesh || o.isLight || o.name === 'Bip01_Footsteps') quitar.push(o); });
+  for (const o of quitar) o.removeFromParent();
+  const raiz = portador.getObjectByName('Bip01');
+  log('  raíz del portador y=', raiz.position.y.toFixed(2));
+  const glb = await new GLTFExporter().parseAsync(portador, { binary: true, animations: clips });
+  return { glb, vel, alturaRaiz: raiz.position.y };
+}
+
+const b64 = (buf) => {
+  const u = new Uint8Array(buf);
+  let s = '';
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+
+window.convertir = async (nombre, S) => {
+  out.length = 0;
+  log(nombre, 'S=' + S);
+  const glb = await convertirAvatar(nombre, S);
+  log('  GLB', (glb.byteLength / 1024).toFixed(0), 'KB');
+  return { log: out.join('\n'), datos: b64(glb) };
+};
+window.animaciones = async () => {
+  out.length = 0;
+  const { glb, vel, alturaRaiz } = await convertirAnimaciones();
+  log('  GLB', (glb.byteLength / 1024).toFixed(0), 'KB');
+  return { log: out.join('\n'), datos: b64(glb), vel, alturaRaiz };
+};
+window.listo = true;
+</script></body></html>

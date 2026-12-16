@@ -120,10 +120,10 @@ export function asfalto(n = 1024) {
     const piedra = sstep(0.68, 0.8, grano * 0.6 + grano2 * 0.4);
     let c = mezclar(base, oscuro, sstep(0.35, 0.75, macro) * 0.55);
     if (parche[i]) c = mezclar(c, hex('#3a393a'), 0.3 + 0.05 * parche[i] / 4);
-    c = mezclar(c, claro, piedra * (parche[i] ? 0.2 : 0.45));
-    const g = (grano - 0.5) * 0.09;
+    c = mezclar(c, claro, piedra * (parche[i] ? 0.12 : 0.24));
+    const g = (grano - 0.5) * 0.06;
     L.col[i * 3] = c[0] + g; L.col[i * 3 + 1] = c[1] + g; L.col[i * 3 + 2] = c[2] + g;
-    L.alt[i] = piedra * 0.6 + grano * 0.35 + grano2 * 0.25 - (parche[i] ? 0.15 : 0);
+    L.alt[i] = piedra * 0.35 + grano * 0.3 + grano2 * 0.15 + macro * 0.2 - (parche[i] ? 0.15 : 0);
     L.rug[i] = 0.9 - piedra * 0.08 + (parche[i] ? -0.05 : 0);
   }
   // borde de los parches: junta de brea
