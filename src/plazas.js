@@ -23,7 +23,7 @@ function cil(o, col, r0, r1, h, x = 0, y = 0, z = 0, seg = 12) {
 }
 function palo(o, col, a, b, r0, r1 = r0, seg = 6) {
   const v = new THREE.Vector3().subVectors(b, a), L = v.length();
-  const g = new THREE.CylinderGeometry(r1, r0, L, seg);
+  const g = new THREE.CylinderGeometry(r1, r0, L, seg, 1, true); // sin tapas: las cubren articulaciones y apoyos
   g.translate(0, L / 2, 0);
   g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(ARRIBA, v.normalize()));
   g.translate(a.x, a.y, a.z);
@@ -215,12 +215,12 @@ function juegos(o, rr, planos, m) {
 function teatroAbierto(o) {
   const cx = 27, cy = 72, n = 6, r0 = 10.5, r1 = 17.2, a0 = (79 * PI) / 180, a1 = (301 * PI) / 180;
   for (let i = 0; i < n; i++) {
-    const ri = r0 + ((r1 - r0) * i) / n, re = r1;
+    const ri = r0 + ((r1 - r0) * i) / n, re = r0 + ((r1 - r0) * (i + 1)) / n; // el escalón siguiente tapa el resto
     const sh = new THREE.Shape();
     sh.absarc(cx, cy, re, a0, a1, false);
     sh.absarc(cx, cy, ri, a1, a0, true);
     const h = 0.42 * (i + 1);
-    const g = new THREE.ExtrudeGeometry(sh, { depth: h, bevelEnabled: false, curveSegments: 20 });
+    const g = new THREE.ExtrudeGeometry(sh, { depth: h, bevelEnabled: false, curveSegments: 16 });
     g.rotateX(-PI / 2); g.translate(0, SUELO - 0.05, 0);
     o.push([g, i % 2 ? '#b9b2a6' : '#c3bcb0']);
   }
@@ -263,7 +263,7 @@ function pretil(o, uMetro, vAlto, alto = 0.72, yc = SUELO + 0.26) {
 function chorro(jets, x, y, h, r = 0.09) {
   // columna de agua y la corona que cae en paraguas
   const g = new THREE.CylinderGeometry(r * 0.5, r, h, 5, 1, true); g.translate(x, SUELO + 0.15 + h / 2, -y); jets.push(g);
-  const hc = Math.min(1.0, h * 0.3), c = new THREE.ConeGeometry(r * 2.6 + h * 0.04, hc, 8, 1, true); c.translate(x, SUELO + 0.15 + h - hc / 2, -y); jets.push(c);
+  const hc = Math.min(1.0, h * 0.3), c = new THREE.ConeGeometry(r * 2.6 + h * 0.04, hc, 6, 1, true); c.translate(x, SUELO + 0.15 + h - hc / 2, -y); jets.push(c);
 }
 
 // ------------------------------------------------------------------ fundido
@@ -278,8 +278,13 @@ MAT_PLAZA.onBeforeCompile = (sh) => {
 MAT_PLAZA.customProgramCacheKey = () => 'plazaBrillo';
 const _c = new THREE.Color();
 function sinFondo(g) {
-  const N = g.attributes.normal, n = g.attributes.position.count, quedan = [];
-  for (let t = 0; t < n; t += 3) if (N.getY(t) > -0.5) quedan.push(t);
+  const N = g.attributes.normal, P = g.attributes.position, n = P.count, quedan = [];
+  const piso = SUELO + 0.15;
+  for (let t = 0; t < n; t += 3) {
+    const abajo = N.getY(t) < -0.5 && P.getY(t) < piso && P.getY(t + 1) < piso && P.getY(t + 2) < piso;
+    if (!abajo) quedan.push(t);
+  }
+  if (quedan.length * 3 === n) return g;
   const ng = new THREE.BufferGeometry();
   for (const [nombre, attr] of Object.entries(g.attributes)) {
     const it = attr.itemSize, a = new attr.array.constructor(quedan.length * 3 * it);
@@ -290,8 +295,7 @@ function sinFondo(g) {
 }
 function fundir(lista) {
   const geos = lista.map(([g0, col]) => {
-    let g = g0.index ? g0.toNonIndexed() : g0;
-    if (g0.type === 'ExtrudeGeometry') g = sinFondo(g); // gradas, exedra: la base apoya en el piso
+    const g = sinFondo(g0.index ? g0.toNonIndexed() : g0); // las caras de abajo apoyadas en el piso no se ven
     for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
     if (col.isColor) _c.copy(col); else _c.set(col).convertSRGBToLinear();
     const n = g.attributes.position.count, a = new Float32Array(n * 3);
@@ -304,7 +308,7 @@ function fundir(lista) {
 
 // ------------------------------------------------------------------ armado
 // Todo lo de una plaza cuelga de un solo chunk (el de su centro): menos llamadas de dibujo que repartirlo
-// entre los dos a cuatro chunks que pisa cada plaza. El chunk se muestra hasta lejos + CH, así que no hay saltos.
+// entre los chunks que pisa. Como los árboles y los autos, se recorta antes que los edificios (c.menores).
 const NOMBRES = ['Plaza Independencia', 'Plaza San Martín', 'Plaza Chile', 'Plaza Italia', 'Plaza España'];
 function anclas(mundo) {
   const centros = [];
@@ -338,7 +342,7 @@ function instancias(ancla, items, geo, mat, sombra, sinAO) {
     });
     im.computeBoundingSphere();
     im.castShadow = sombra; im.receiveShadow = true;
-    c.grupo.add(im); MALLAS.push(im); hechas.push(im);
+    c.grupo.add(im); MALLAS.push(im); hechas.push(im); (c.menores ||= []).push(im);
     if (sinAO) sinAO.push(im);
   }
   return hechas;
@@ -441,28 +445,28 @@ export function plazas(mundo) {
     const lista = e.piezas.concat(e.planos);
     if (lista.length) {
       const m = fundir(lista);
-      m.castShadow = false; m.receiveShadow = true; c.grupo.add(m); MALLAS.push(m);
+      m.castShadow = false; m.receiveShadow = true; c.grupo.add(m); MALLAS.push(m); (c.menores ||= []).push(m);
     }
     for (const [geos, mat] of [[e.azulejo, mAz], [e.venecitas, mVe]]) {
       if (!geos.length) continue;
       const m = new THREE.Mesh(mergeGeometries(geos.map((g) => { const n = g.index ? g.toNonIndexed() : g; return n; })), mat);
-      m.castShadow = false; m.receiveShadow = true; c.grupo.add(m); MALLAS.push(m);
+      m.castShadow = false; m.receiveShadow = true; c.grupo.add(m); MALLAS.push(m); (c.menores ||= []).push(m);
       if (sombra) e.sombra.push(soloPos(m.geometry));
     }
     if (e.jets.length) {
       const m = new THREE.Mesh(mergeGeometries(e.jets.map((g) => { const n = g.index ? g.toNonIndexed() : g; n.deleteAttribute('uv'); return n; })), mJet);
-      m.renderOrder = 2; c.grupo.add(m); MALLAS.push(m);
+      m.renderOrder = 2; c.grupo.add(m); MALLAS.push(m); (c.menores ||= []).push(m);
     }
     if (e.sombra.length) {
       const m = new THREE.Mesh(mergeGeometries(e.sombra), mSombra);
-      m.layers.set(1); m.castShadow = true; m.receiveShadow = false; c.grupo.add(m); MALLAS.push(m);
+      m.layers.set(1); m.castShadow = true; m.receiveShadow = false; c.grupo.add(m); MALLAS.push(m); (c.menores ||= []).push(m);
     }
   }
 }
 
 // Farol colonial de fundición de las plazas: base, fuste estriado, capitel y farol de cuatro caras.
 function faroles(mundo, lista, de) {
-  const liviano = mundo.calidad.detalle === 0;
+  const liviano = mundo.calidad.detalle < 2; // en media y baja, poste de cuatro caras sin capitel
   const p = [];
   // liviano (~50 triángulos): sin tapas ocultas ni piezas menores
   const b = new THREE.CylinderGeometry(0.17, 0.25, 0.6, liviano ? 4 : 6, 1, true); b.translate(0, 0.3, 0); p.push(b);
@@ -470,13 +474,16 @@ function faroles(mundo, lista, de) {
   if (!liviano) { const k = new THREE.CylinderGeometry(0.16, 0.06, 0.24, 6, 1, true); k.translate(0, 3.6, 0); p.push(k); }
   const techo = new THREE.ConeGeometry(0.34, 0.34, 4, 1, true); techo.rotateY(PI / 4); techo.translate(0, 4.44, 0); p.push(techo);
   const poste = mergeGeometries(p.map((g) => { g.deleteAttribute('uv'); return g.toNonIndexed(); }));
-  const vidrio = new THREE.CylinderGeometry(0.25, 0.17, 0.56, 4); vidrio.rotateY(PI / 4); vidrio.translate(0, 4.0, 0);
+  // farol abierto arriba: la tapa superior queda bajo el techo
+  const vidrio = new THREE.CylinderGeometry(0.25, 0.17, 0.56, 4, 1, true); vidrio.rotateY(PI / 4); vidrio.translate(0, 4.0, 0);
+  const fondo = new THREE.CircleGeometry(0.17, 4); fondo.rotateX(PI / 2); fondo.rotateY(PI / 4); fondo.translate(0, 3.72, 0);
+  const vidrioG = mergeGeometries([vidrio.toNonIndexed(), fondo.toNonIndexed()].map((g) => { g.deleteAttribute('uv'); return g; }));
   // vidrio: blanco cálido + brillo ámbar (lo que pasa de 1 lo emite MAT_PLAZA)
   const luz = new THREE.Color(0xffc878).convertSRGBToLinear().multiplyScalar(1.1);
   const cV = new THREE.Color(1 + luz.r, 1 + luz.g, 1 + luz.b);
   for (const [x, y] of lista) {
     const m = enSitio(x, y, SUELO - 0.02, 0), o = de(x, y).planos;
-    o.push([poste.clone().applyMatrix4(m), '#26282c'], [vidrio.clone().applyMatrix4(m), cV]);
+    o.push([poste.clone().applyMatrix4(m), '#26282c'], [vidrioG.clone().applyMatrix4(m), cV]);
   }
 }
 
@@ -500,7 +507,7 @@ function atlasPalmera() {
 }
 function geoPalmera(liviana) {
   const H = 7.5, partes = [];
-  const tr = new THREE.CylinderGeometry(0.36, 0.48, H, liviana ? 6 : 10, liviana ? 1 : 4, true);
+  const tr = new THREE.CylinderGeometry(0.36, 0.48, H, liviana ? 6 : 10, 1, true); // recto: un solo tramo
   const uv = tr.attributes.uv;
   for (let k = 0; k < uv.count; k++) uv.setXY(k, 0.52 + uv.getX(k) * 0.46, uv.getY(k));
   tr.translate(0, H / 2, 0);
