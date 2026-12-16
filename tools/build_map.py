@@ -153,7 +153,8 @@ def poly_json(p):
 # ---------------------------------------------------------------- emblemáticos
 LAND = {'160979123': 'teatro', '161862221': 'legislatura', '1297761348': 'sanfrancisco', '160945401': 'jesuitas',
         '160945403': 'correo', '169108599': 'pasaje', '1488472983': 'gomez', '222644513': 'loreto',
-        '173937955': 'agustinalvarez', '173937954': 'pasadocuyano', '128241058': 'eca'}
+        '173937955': 'agustinalvarez', '173937954': 'pasadocuyano', '128241058': 'eca',
+        '179344888': 'hipotecario', '250705132': 'buci', '250705135': 'bolsa'}
 # atrios delante de la fachada (Jesuitas hacia San Martín, jardín del Colegio Agustín Álvarez sobre Chile,
 # patio del Museo del Pasado Cuyano sobre Montevideo):
 # dirección y largo
@@ -163,7 +164,7 @@ PATIOS = set()  # plantas en U cuya envolvente se despeja
 SITIOS = set()
 # emblemáticos que en OSM son solo un nodo: planta rectangular sobre la línea de edificación de la
 # calle nombrada, centrada frente al nodo (frente y fondo en metros)
-NODOS = {'3195533122': ('teatromendoza', 'San Juan', 18.0, 44.0)}
+NODOS = {'3195533122': ('teatromendoza', 'San Juan', 18.0, 44.0), '1735909033': ('bolsa2', 'España', 20.0, 24.0)}
 landmarks = []
 land_polys = []
 site_polys = []

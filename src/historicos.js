@@ -691,3 +691,131 @@ export function eca(mundo, pts0) {
   const lc = new THREE.ConeGeometry(1.3, 1.1, 8); lc.translate(b.cx, H + 2.8 + r * 0.5 + 2.0, -b.cy); P.hierro.push(lc);
   cerrar(b.grupo, P, { piedra: 0xd6cfc2, clara: 0xe3ddd2, oscuro: 0x1e2227, bronce: 0x4f5a4c, base: 0x8e8b86, vidrio: 0x55707e, hierro: 0x3a3d3e });
 }
+
+// ------------------------------------------------------------------ ex Banco Hipotecario Nacional
+// Neoplateresco de piedra dorada: cornisa y crestería de pináculos en los muros a la calle y, en la
+// esquina retirada frente a la plaza San Martín, un frontispicio labrado más alto que el edificio, con
+// portal en arco, columnas, escudo y remate.
+export function hipotecario(mundo, pts0) {
+  const H = 16;
+  const b = base(mundo, pts0, H, '#d2b98f', 1934);
+  sinCarteles.push(b.pts);
+  const tx = TX.texHipotecario();
+  b.grupo.add(revestir(mundo, b.pts, H, matFachada(tx), 4, 16, 0.04, b.aCalle));
+  const P = piezas();
+  const calles = b.muros.filter((m) => b.aCalle(m));
+  for (const m of calles) {
+    const loc = { clara: [], base: [] };
+    caja(loc.clara, m.L + 0.6, 0.5, 0.8, 0, 14.95, 0.3);
+    caja(loc.base, m.L + 0.05, 1.0, 0.2, 0, 0, 0.1);
+    caja(loc.clara, m.L, 0.7, 0.35, 0, H, 0.12);
+    // crestería: pináculos sobre el antepecho
+    const n = Math.max(1, Math.round(m.L / 2));
+    for (let k = 0; k <= n; k++) {
+      const x = -m.L / 2 + (k * m.L) / n;
+      caja(loc.clara, 0.3, 0.5, 0.3, x, H + 0.7, 0.12);
+      const c = new THREE.ConeGeometry(0.16, 0.9, 4); c.rotateY(PI / 4); c.translate(x, H + 1.65, 0.12); loc.clara.push(c);
+    }
+    for (const k of Object.keys(loc)) P[k].push(...aMundo(loc[k], marco(m)));
+  }
+  // esquina: el muro corto mejor orientado hacia la bisectriz de los dos frentes largos
+  const largos = calles.slice().sort((a, c) => c.L - a.L).slice(0, 2);
+  let bx = 0, by = 0;
+  for (const m of largos) { bx += m.nx; by += m.ny; }
+  const bl = Math.hypot(bx, by) || 1; bx /= bl; by /= bl;
+  let esq = null;
+  for (const m of calles) if (m.L > 3 && m.L < 10 && (!esq || m.nx * bx + m.ny * by > esq.nx * bx + esq.ny * by)) esq = m;
+  if (esq) {
+    const M = marco({ ...esq, nx: bx, ny: by, ux: -by, uy: bx });
+    const loc = { clara: [], piedra: [], oscuro: [], madera: [], base: [] };
+    const w = 6.5, Ht = H + 4.5;
+    caja(loc.piedra, w, Ht, 1.2, 0, 0, 0.1);
+    const pf = panel(w, H, 4, 16, 0, 0, 0.72); pf.applyMatrix4(M); b.grupo.add(new THREE.Mesh(pf, matFachada(tx)));
+    // portal en arco de doble altura con puerta de madera
+    abertura(loc, 2.6, 5.2, 0, 1.0, 0.75, false, 0.45);
+    caja(loc.madera, 2.4, 3.6, 0.08, 0, 1.0, 0.85);
+    for (let k = 0; k < 4; k++) caja(loc.base, w + 1.2 - k * 0.3, 0.25, 1.8 - k * 0.35, 0, k * 0.25, 1.4 - k * 0.17);
+    // columnas pareadas en dos cuerpos y entablamentos
+    for (const s of [-1, 1]) for (const [y0, h] of [[1.0, 6.2], [7.6, 5.4], [13.4, 4.4]]) {
+      const c = new THREE.CylinderGeometry(0.2, 0.24, h - 0.5, 10); c.translate(s * 2.6, y0 + 0.25 + (h - 0.5) / 2, 0.95); loc.clara.push(c);
+      caja(loc.clara, 0.6, 0.25, 0.6, s * 2.6, y0, 0.95); caja(loc.clara, 0.62, 0.25, 0.62, s * 2.6, y0 + h - 0.25, 0.95);
+    }
+    for (const y of [7.2, 12.95, 17.75]) caja(loc.clara, w + 0.5, 0.45, 1.7, 0, y, 0.55);
+    // escudo con orla, ventana del segundo cuerpo y remate curvo con pináculos
+    abertura(loc, 1.6, 3.2, 0, 8.4, 0.75, false, 0.3);
+    const e = new THREE.CylinderGeometry(0.85, 0.85, 0.25, 16); e.rotateX(PI / 2); e.translate(0, 15.6, 0.85); loc.clara.push(e);
+    const o = new THREE.TorusGeometry(1.0, 0.12, 5, 18); o.translate(0, 15.6, 0.9); loc.clara.push(o);
+    const s = new THREE.Shape(); s.moveTo(-w / 2, 0); s.lineTo(w / 2, 0); s.quadraticCurveTo(w / 2, 2.2, 0, 2.6); s.quadraticCurveTo(-w / 2, 2.2, -w / 2, 0);
+    const rem = new THREE.ExtrudeGeometry(s, { depth: 0.9, bevelEnabled: false, curveSegments: 6 }); rem.translate(0, Ht - 0.3, 0.15); loc.piedra.push(rem);
+    for (const x of [-w / 2, 0, w / 2]) {
+      const c = new THREE.ConeGeometry(0.22, 1.4, 4); c.rotateY(PI / 4); c.translate(x, Ht + (x ? 0.4 : 2.9), 0.6); loc.clara.push(c);
+    }
+    for (const k of Object.keys(loc)) P[k].push(...aMundo(loc[k], M));
+  }
+  cerrar(b.grupo, P, { clara: 0xe0caa2, piedra: 0xd2b98f, oscuro: 0x1e2227, madera: 0x4a3524, base: 0x7d746a });
+}
+
+// ------------------------------------------------------------------ Bolsa de Comercio de Mendoza
+// Las dos sedes en la esquina de la Peatonal Sarmiento y España: oficinas modernas con planta baja
+// vidriada, cornisa delgada y el nombre en letras de acero sobre el ingreso.
+function bolsaComun(mundo, pts0, H, seed, texto) {
+  const b = base(mundo, pts0, H, '#d9d2c3', seed);
+  sinCarteles.push(b.pts);
+  b.grupo.add(revestir(mundo, b.pts, H, matFachada(TX.texBolsa()), 3.6, 22, 0.04, b.aCalle));
+  const P = piezas();
+  let fr = null;
+  for (const m of b.muros) {
+    if (!b.aCalle(m)) continue;
+    if (!fr || m.L > fr.L) fr = m;
+    const loc = { clara: [], base: [] };
+    caja(loc.clara, m.L + 0.8, 0.35, 1.2, 0, H - 0.35, 0.5);
+    caja(loc.clara, m.L + 0.4, 0.3, 1.6, 0, 5.0, 0.8);
+    for (const k of Object.keys(loc)) P[k].push(...aMundo(loc[k], marco(m)));
+  }
+  if (fr) letrero(b.grupo, marco(fr), TX.texLetrero(texto, '#2b2f33', '#e8e4da', 1024, 64), Math.min(fr.L - 1, 14), 0.75, 0, 5.75, 0.08);
+  cerrar(b.grupo, P, { clara: 0xe8e3d8, base: 0x3e3b39 });
+}
+export function bolsa(mundo, pts) { bolsaComun(mundo, pts, 22, 1942, 'BOLSA DE COMERCIO DE MENDOZA'); }
+export function bolsa2(mundo, pts) { bolsaComun(mundo, pts, 15.6, 1943, 'BOLSA DE COMERCIO'); }
+
+// ------------------------------------------------------------------ Torre BUCI (BBVA)
+// Dieciséis pisos de bandas de vidrio bronce sobre un hall vidriado de doble altura, sala de máquinas
+// retirada en la azotea y el letrero del banco.
+export function torreBuci(mundo, pts0) {
+  const PB = 6, NP = 15, PISO = 3.4, H = PB + NP * PISO;
+  const b = base(mundo, pts0, H, '#cfcac0', 1979);
+  const t = TX.texTorreBuci(), mat = matFachada(t);
+  const pos = [], uv = [], nor = [];
+  for (const m of b.muros) {
+    const nb = Math.max(1, Math.round(m.L / 3)), e = 0.03;
+    const A = [m.p[0] + m.nx * e, -(m.p[1] + m.ny * e)], B = [m.q[0] + m.nx * e, -(m.q[1] + m.ny * e)];
+    for (const [y0, y1, v0, v1] of [[0, PB, 0, 1], [PB, H, 0, NP]]) {
+      for (const [Q, y, u, v] of [[A, y0, 0, v0], [B, y0, nb, v0], [B, y1, nb, v1], [A, y0, 0, v0], [B, y1, nb, v1], [A, y1, 0, v1]]) {
+        pos.push(Q[0], y, Q[1]); uv.push(u, v); nor.push(m.nx, 0, -m.ny);
+      }
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  const malla = new THREE.Mesh(g, mat); malla.receiveShadow = true; b.grupo.add(malla);
+  const P = piezas();
+  let fr = null;
+  for (const m of b.muros) {
+    if (b.aCalle(m) && (!fr || m.L > fr.L)) fr = m;
+    const loc = [];
+    caja(loc, m.L + 0.3, 0.5, 0.4, 0, PB - 0.5, 0.18);
+    caja(loc, m.L + 0.2, 0.9, 0.3, 0, H, 0.12);
+    P.clara.push(...aMundo(loc, marco(m)));
+  }
+  // sala de máquinas retirada
+  let largo = b.muros[0];
+  for (const m of b.muros) if (m.L > largo.L) largo = m;
+  const Mc = new THREE.Matrix4().makeRotationY(Math.atan2(largo.uy, largo.ux)).setPosition(b.cx, 0, -b.cy);
+  const lc = [];
+  caja(lc, 14, 4.5, 9, 0, H, 0);
+  P.clara.push(...aMundo(lc, Mc));
+  if (fr) letrero(b.grupo, marco(fr), TX.texLetrero('BBVA', '#004481', '#ffffff', 512, 160), 6, 1.9, 0, H - 2.6, 0.09);
+  cerrar(b.grupo, P, { clara: 0xd8d3ca });
+}

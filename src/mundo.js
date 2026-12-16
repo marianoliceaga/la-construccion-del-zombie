@@ -619,7 +619,8 @@ export class Escenario {
       }
       if (lm.k === 'teatro') EMB.teatroIndependencia(this, pts);
       const hist = { sanfrancisco: HIST.sanFrancisco, jesuitas: HIST.jesuitas, loreto: HIST.loreto, pasaje: HIST.pasajeSanMartin, gomez: HIST.edificioGomez, correo: HIST.correo,
-        agustinalvarez: HIST.agustinAlvarez, pasadocuyano: HIST.pasadoCuyano, teatromendoza: HIST.teatroMendoza, eca: HIST.eca }[lm.k];
+        agustinalvarez: HIST.agustinAlvarez, pasadocuyano: HIST.pasadoCuyano, teatromendoza: HIST.teatroMendoza, eca: HIST.eca,
+        hipotecario: HIST.hipotecario, bolsa: HIST.bolsa, bolsa2: HIST.bolsa2, buci: HIST.torreBuci }[lm.k];
       if (hist) hist(this, pts);
     }
 

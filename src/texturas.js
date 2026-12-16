@@ -1324,3 +1324,115 @@ export function texLetrero(texto, fondo, tinta, ancho = 1024, alto = 128) {
   x.fillStyle = tinta; x.fillText(texto, ancho / 2, alto / 2);
   return tex(c, { repeat: false, aniso: 8 });
 }
+
+// Ex Banco Hipotecario Nacional (España y Gutiérrez, frente a la plaza San Martín; Estanislao Pirovano,
+// 1934; hoy Secretaría de Cultura): neoplateresco en piedra dorada. Basamento almohadillado con
+// ventanales en arco y rejas, ventanas de los pisos altos con marcos labrados de columnillas y
+// cresterías, friso de medallones y cornisa (la crestería del remate va en geometría). Módulo 4 x 16 m.
+export function texHipotecario() {
+  const P = pintorFachada(256, 1024, 4, 16, 1934);
+  const { rect, sombra, ventana, xc, xa, X, Y, kx, ky } = P;
+  const PIEDRA = '#d2b98f', LABRA = '#e0caa2', OSCURA = '#b39a70';
+  rect(0, 0, 4, 16, PIEDRA, 150, 215);
+  ruido(xc, P.W, P.H, 3000, ['#c9ae83', '#dcc49b', '#c2a77c', '#d6bd93'], 1, 3, 0.25, P.r);
+  // labrado menudo: puntos y hojas en relieve dentro de un rectángulo
+  const labrado = (x0, y0, x1, y1, n = 60) => {
+    rect(x0, y0, x1, y1, LABRA, 200, 205);
+    for (let i = 0; i < n; i++) {
+      const x = x0 + P.r() * (x1 - x0), y = y0 + P.r() * (y1 - y0), r = 0.03 + P.r() * 0.05;
+      xc.fillStyle = P.r() < 0.5 ? 'rgba(110,85,50,0.45)' : 'rgba(255,240,210,0.5)';
+      xc.beginPath(); xc.ellipse(X(x), Y(y), r * kx, r * ky * 1.6, P.r() * 3, 0, Math.PI * 2); xc.fill();
+      const v = (150 + P.r() * 90) | 0; xa.fillStyle = `rgb(${v},${v},${v})`;
+      xa.beginPath(); xa.ellipse(X(x), Y(y), r * kx, r * ky * 1.6, 0, 0, Math.PI * 2); xa.fill();
+    }
+  };
+  // zócalo y basamento almohadillado
+  rect(0, 0, 4, 1.0, '#7d746a', 175, 150);
+  for (let y = 1.0, k = 0; y < 6.0; y += 0.5, k++) {
+    xc.fillStyle = 'rgba(80,62,38,0.45)'; xc.fillRect(0, Y(y) - 1.5, P.W, 2.5);
+    xa.fillStyle = 'rgb(95,95,95)'; xa.fillRect(0, Y(y) - 1.5, P.W, 2.5);
+    for (let x = (k % 2) * 0.5; x < 4; x += 1.0) xc.fillRect(X(x) - 1, Y(y + 0.5), 2, 0.5 * ky);
+  }
+  const x0 = 1.25, x1 = 2.75, yA = 1.4, yR = 4.3;
+  arcoPintor(P, x0, x1, yA, yR, 0.3, { col: LABRA, alt: 215, rug: 200 });
+  arcoPintor(P, x0, x1, yA, yR, 0.12, { col: OSCURA, alt: 170, rug: 205 });
+  arcoPintor(P, x0, x1, yA, yR, 0, { col: vidrioArco(P, yA, yR + 0.75), alt: 40, rug: 30 });
+  for (let x = x0 + 0.12; x < x1; x += 0.17) rect(x - 0.02, yA, x + 0.02, yR + 0.4, '#1d1c1a', 200, 120);
+  rect(x0, 3.0, x1, 3.06, '#1d1c1a', 200, 120);
+  labrado(1.85, yR + 0.8, 2.15, yR + 1.3, 10);
+  // imposta labrada
+  labrado(0, 6.0, 4, 6.45, 70); sombra(0, 4, 6.0, 0.25, 0.45);
+  // piso 1: ventana con marco de columnillas abalaustradas, entablamento y crestería con medallón
+  ventana(1.35, 2.65, 7.0, 9.9, { cols: 2, filas: 3, travesano: 0.78, madera: true });
+  for (const x of [1.0, 2.75]) { labrado(x, 6.8, x + 0.25, 10.2, 24); rect(x - 0.03, 6.8, x + 0.28, 6.95, LABRA, 220, 200); }
+  labrado(0.95, 10.2, 3.05, 10.6, 30); sombra(0.95, 3.05, 10.2, 0.15);
+  xc.fillStyle = LABRA; xc.beginPath(); xc.moveTo(X(1.2), Y(10.6)); xc.quadraticCurveTo(X(2), Y(11.6), X(2.8), Y(10.6)); xc.fill();
+  xa.fillStyle = 'rgb(225,225,225)'; xa.beginPath(); xa.moveTo(X(1.2), Y(10.6)); xa.quadraticCurveTo(X(2), Y(11.6), X(2.8), Y(10.6)); xa.fill();
+  xc.fillStyle = OSCURA; xc.beginPath(); xc.arc(X(2), Y(10.95), 0.18 * kx, 0, Math.PI * 2); xc.fill();
+  // piso 2: ventana menor con marco labrado
+  ventana(1.45, 2.55, 11.9, 13.6, { cols: 2, filas: 2, travesano: 0.99, madera: true });
+  labrado(1.25, 11.75, 2.75, 11.9, 14); labrado(1.25, 13.6, 2.75, 13.8, 14);
+  for (const x of [1.25, 2.55]) labrado(x, 11.9, x + 0.2, 13.6, 10);
+  // friso de medallones, cornisa y antepecho
+  rect(0, 14.1, 4, 14.95, OSCURA, 170, 215);
+  for (const x of [1.0, 3.0]) { xc.fillStyle = LABRA; xc.beginPath(); xc.arc(X(x), Y(14.52), 0.3 * kx, 0, Math.PI * 2); xc.fill(); labrado(x - 0.18, 14.35, x + 0.18, 14.7, 8); }
+  labrado(1.6, 14.3, 2.4, 14.75, 16);
+  rect(0, 14.95, 4, 15.4, '#e6d2ae', 250, 200); sombra(0, 4, 14.95, 0.35, 0.5);
+  rect(0, 15.4, 4, 16, PIEDRA, 160, 215);
+  return P.fin();
+}
+
+// Bolsa de Comercio de Mendoza (Peatonal Sarmiento y España): edificio moderno de oficinas con planta
+// baja vidriada entre pilares de granito y pisos con ventanas corridas, parasoles verticales de aluminio
+// y antepechos de travertino. Módulo 3,6 x 22 m.
+export function texBolsa() {
+  const P = pintorFachada(256, 1024, 3.6, 22, 1942);
+  const { rect, sombra, xc, xa, xr, X, Y, ky } = P;
+  const TRAV = '#d9d2c3';
+  rect(0, 0, 3.6, 22, TRAV, 150, 200);
+  ruido(xc, P.W, P.H, 2200, ['#d0c8b8', '#e2dccf', '#cbc2b0'], 1, 3, 0.2, P.r);
+  // planta baja: pilares de granito oscuro y vidrio
+  rect(0, 0, 0.5, 5.0, '#3e3b39', 190, 110); rect(3.1, 0, 3.6, 5.0, '#3e3b39', 190, 110);
+  const g = xc.createLinearGradient(0, Y(4.6), 0, Y(0.2));
+  g.addColorStop(0, '#7b8a97'); g.addColorStop(1, '#1b2128'); xc.fillStyle = g;
+  xc.fillRect(X(0.5), Y(4.6), X(3.1) - X(0.5), 4.4 * ky);
+  xr.fillStyle = 'rgb(0,30,0)'; xr.fillRect(X(0.5), Y(4.6), X(3.1) - X(0.5), 4.4 * ky);
+  for (const x of [1.36, 2.24]) rect(x - 0.03, 0.2, x + 0.03, 4.6, '#9aa0a4', 90, 90);
+  rect(0.5, 4.6, 3.1, 5.0, '#6f7478', 120, 100);
+  rect(0, 5.0, 3.6, 5.6, '#e4ded2', 230, 190); sombra(0, 3.6, 5.0, 0.2, 0.4);
+  // cinco pisos de oficinas
+  for (let k = 0; k < 5; k++) {
+    const y0 = 5.6 + k * 3.2, yv = y0 + 0.9, yv1 = y0 + 3.0;
+    const gv = xc.createLinearGradient(0, Y(yv1), 0, Y(yv));
+    gv.addColorStop(0, '#8698a6'); gv.addColorStop(0.5, '#3c4955'); gv.addColorStop(1, '#232a31');
+    xc.fillStyle = gv; xc.fillRect(X(0), Y(yv1), P.W, (yv1 - yv) * ky);
+    xa.fillStyle = 'rgb(50,50,50)'; xa.fillRect(X(0), Y(yv1), P.W, (yv1 - yv) * ky);
+    xr.fillStyle = 'rgb(0,30,0)'; xr.fillRect(X(0), Y(yv1), P.W, (yv1 - yv) * ky);
+    for (const x of [0.6, 1.8, 3.0]) rect(x - 0.03, yv, x + 0.03, yv1, '#a7adb1', 90, 90);
+    sombra(0, 3.6, yv1, 0.15, 0.3);
+  }
+  // parasoles verticales en el borde del módulo
+  for (const x of [0, 3.6]) { rect(x - 0.12, 5.6, x + 0.12, 21.6, '#b9bec1', 235, 80); }
+  rect(0, 21.6, 3.6, 22, '#e8e3d8', 240, 190);
+  return P.fin();
+}
+
+// Torre BUCI (España 1340, hoy BBVA; 1979–1990): dieciséis pisos de bandas horizontales de vidrio
+// bronce y antepechos de hormigón claro. Módulo de un piso, 3 x 3,4 m, que se repite en altura.
+export function texTorreBuci() {
+  const P = pintorFachada(128, 128, 3, 3.4, 1979);
+  const { rect, xc, xa, xr, X, Y, ky } = P;
+  rect(0, 0, 3, 3.4, '#bdb5a6', 165, 200);
+  ruido(xc, P.W, P.H, 300, ['#b3ab9c', '#c7c0b2'], 1, 2, 0.2, P.r);
+  const y0 = 1.05, y1 = 3.15;
+  const g = xc.createLinearGradient(0, Y(y1), 0, Y(y0));
+  g.addColorStop(0, '#9a8466'); g.addColorStop(0.5, '#5f4f3d'); g.addColorStop(1, '#3a3027');
+  xc.fillStyle = g; xc.fillRect(0, Y(y1), P.W, (y1 - y0) * ky);
+  xa.fillStyle = 'rgb(55,55,55)'; xa.fillRect(0, Y(y1), P.W, (y1 - y0) * ky);
+  xr.fillStyle = 'rgb(0,25,0)'; xr.fillRect(0, Y(y1), P.W, (y1 - y0) * ky);
+  for (const x of [0.04, 1.5]) rect(x - 0.04, y0, x + 0.04, y1, '#2a2622', 80, 80);
+  rect(0, y0 - 0.05, 3, y0 + 0.02, '#a8a296', 200, 150);
+  const t = P.fin(4);
+  for (const k of ['color', 'alto', 'rug']) t[k].wrapT = THREE.RepeatWrapping;
+  return t;
+}
