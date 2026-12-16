@@ -152,21 +152,60 @@ def poly_json(p):
 
 # ---------------------------------------------------------------- emblemáticos
 LAND = {'160979123': 'teatro', '161862221': 'legislatura', '1297761348': 'sanfrancisco', '160945401': 'jesuitas',
-        '160945403': 'correo', '169108599': 'pasaje', '1488472983': 'gomez', '222644513': 'loreto'}
-# atrio de los Jesuitas hacia San Martín: dirección y largo
-ATRIOS = {'160945401': (0.9767, -0.2158, 28)}
+        '160945403': 'correo', '169108599': 'pasaje', '1488472983': 'gomez', '222644513': 'loreto',
+        '173937955': 'agustinalvarez', '173937954': 'pasadocuyano', '128241058': 'eca'}
+# atrios delante de la fachada (Jesuitas hacia San Martín, jardín del Colegio Agustín Álvarez sobre Chile,
+# patio del Museo del Pasado Cuyano sobre Montevideo):
+# dirección y largo
+ATRIOS = {'160945401': (0.9767, -0.2158, 28), '173937955': (0.9759, -0.2183, 12), '173937954': (0.2125, 0.977, 8)}
+PATIOS = set()  # plantas en U cuya envolvente se despeja
+# predios cuyo terreno queda libre
+SITIOS = set()
+# emblemáticos que en OSM son solo un nodo: planta rectangular sobre la línea de edificación de la
+# calle nombrada, centrada frente al nodo (frente y fondo en metros)
+NODOS = {'3195533122': ('teatromendoza', 'San Juan', 18.0, 44.0)}
 landmarks = []
 land_polys = []
+site_polys = []
 for wid, t, refs in WAYS:
+    if wid in SITIOS and len(refs) > 3:
+        site_polys.append(Polygon([NODES[r] for r in refs]))
     if wid in LAND and len(refs) > 3:
         landmarks.append({'k': LAND[wid], 'p': ring([NODES[r] for r in refs])})
         land_polys.append(Polygon([NODES[r] for r in refs]).buffer(1.5))
+        if wid in PATIOS:
+            land_polys.append(Polygon([NODES[r] for r in refs]).convex_hull.buffer(1.0))
         if wid in ATRIOS:
             # atrio delante de la fachada: se despejan los lotes hasta la calle
             dx, dy, d = ATRIOS[wid]
             pg = Polygon([NODES[r] for r in refs])
             land_polys.append(unary_union([pg, affinity.translate(pg, dx * d, dy * d)]).convex_hull)
+for nid, (k, calle_n, frente, fondo) in NODOS.items():
+    if nid not in NODES:
+        continue
+    pn = Point(NODES[nid])
+    cand = [s for s in streets if s[3] == calle_n]
+    if not cand:
+        continue
+    ls, width = min(((s[0], s[1]) for s in cand), key=lambda s: s[0].distance(pn))
+    d0 = ls.project(pn)
+    a, b = ls.interpolate(max(0.0, d0 - 1)), ls.interpolate(min(ls.length, d0 + 1))
+    L = math.hypot(b.x - a.x, b.y - a.y)
+    ux, uy = (b.x - a.x) / L, (b.y - a.y) / L
+    c = ls.interpolate(d0)
+    nx, ny = -uy, ux
+    if (pn.x - c.x) * nx + (pn.y - c.y) * ny < 0:
+        nx, ny = -nx, -ny
+    off = width / 2 + ACEQ_LIP + ACEQ_W + SIDEWALK
+    f0, f1 = off, off + fondo
+    h = frente / 2
+    pts = [(c.x + ux * s * h + nx * o, c.y + uy * s * h + ny * o) for s, o in ((-1, f0), (1, f0), (1, f1), (-1, f1))]
+    landmarks.append({'k': k, 'p': ring(pts)})
+    land_polys.append(Polygon(pts).buffer(1.5))
 LAND_U = unary_union(land_polys) if land_polys else None
+SITE_U = unary_union(site_polys) if site_polys else None
+if SITE_U is not None:
+    LAND_U = unary_union([LAND_U, SITE_U]) if LAND_U is not None else SITE_U
 
 # ---------------------------------------------------------------- manzanas
 blocks = []
@@ -304,10 +343,16 @@ for f in faces:
                     piece = band.intersection(strip)
                     if claimed is not None:
                         piece = piece.difference(claimed)
+                    if LAND_U is not None and piece.intersects(LAND_U) and not piece.is_empty:
+                        # lo que pisa un emblemático se recorta y el resto sigue siendo lote, salvo que sea una
+                        # astilla o que el lote quede casi todo bajo el emblemático (esquinas, patios, atrios)
+                        if piece.intersection(LAND_U).area > 0.5 * piece.area:
+                            piece = Polygon()
+                        else:
+                            piece = piece.difference(LAND_U)
+                        piece = unary_union([q for q in polys_of(piece) if q.area > 30 and not q.buffer(-2.2).is_empty])
                     for pc in polys_of(piece):
                         if pc.area < 12:
-                            continue
-                        if LAND_U is not None and pc.intersection(LAND_U).area > 0.25 * pc.area:
                             continue
                         pc = pc.simplify(0.3)
                         if pc.is_empty or not isinstance(pc, Polygon):
@@ -331,6 +376,8 @@ for f in faces:
                     t += w
             # interior de la manzana (patios / techos bajos)
             if not core.is_empty:
+                if SITE_U is not None:
+                    core = core.difference(SITE_U)
                 for cp in polys_of(core):
                     if cp.area > 40:
                         lots.append({'p': ring(cp.simplify(0.5).exterior.coords), 'f': 0, 's': 0, 'e': None})
