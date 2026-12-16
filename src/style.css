@@ -139,17 +139,22 @@ kbd { display: inline-block; font: 700 12px 'Inter', sans-serif; background: rgb
 /* ---------- táctil ---------- */
 #tactil { position: fixed; inset: 0; pointer-events: none; }
 #zona-joy { position: absolute; left: 0; bottom: 0; width: 50%; height: 70%; pointer-events: auto; }
-#joy-base { position: absolute; width: 130px; height: 130px; border-radius: 50%; background: rgba(255, 255, 255, .1); border: 2px solid rgba(255, 255, 255, .3); left: 40px; bottom: 40px; transform: translate(0, 0); }
-#joy-pomo { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px; border-radius: 50%; background: rgba(255, 200, 140, .65); box-shadow: 0 4px 12px rgba(0, 0, 0, .4); }
-.t-btn { pointer-events: auto; position: absolute; width: 70px; height: 70px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .35); background: rgba(0, 0, 0, .38); color: var(--tinta); font: 700 26px 'Inter', sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; touch-action: none; }
-.t-btn small { font-size: 10px; text-transform: uppercase; letter-spacing: .5px; margin-top: 3px; opacity: .85; }
+/* --k escala los controles según la altura de la pantalla: un celular acostado tiene ~320 px de alto */
+#tactil, body.es-tactil #hud { --k: 1; }
+@media (max-height: 520px) { #tactil, body.es-tactil #hud { --k: .8; } }
+@media (max-height: 400px) { #tactil, body.es-tactil #hud { --k: .66; } }
+@media (max-height: 320px) { #tactil, body.es-tactil #hud { --k: .58; } }
+#joy-base { position: absolute; width: calc(130px * var(--k)); height: calc(130px * var(--k)); border-radius: 50%; background: rgba(255, 255, 255, .1); border: 2px solid rgba(255, 255, 255, .3); left: calc(40px * var(--k) + env(safe-area-inset-left)); bottom: calc(40px * var(--k) + env(safe-area-inset-bottom)); transform: translate(0, 0); }
+#joy-pomo { position: absolute; left: 50%; top: 50%; width: calc(58px * var(--k)); height: calc(58px * var(--k)); margin: calc(-29px * var(--k)) 0 0 calc(-29px * var(--k)); border-radius: 50%; background: rgba(255, 200, 140, .65); box-shadow: 0 4px 12px rgba(0, 0, 0, .4); }
+.t-btn { pointer-events: auto; position: absolute; width: calc(70px * var(--k)); height: calc(70px * var(--k)); border-radius: 50%; border: 2px solid rgba(255, 255, 255, .35); background: rgba(0, 0, 0, .38); color: var(--tinta); font: 700 calc(26px * var(--k)) 'Inter', sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; touch-action: none; }
+.t-btn small { font-size: max(8px, calc(10px * var(--k))); text-transform: uppercase; letter-spacing: .5px; margin-top: calc(3px * var(--k)); opacity: .85; }
 .t-btn.activo { background: rgba(255, 179, 71, .5); }
-.t-btn.grande { width: 92px; height: 92px; right: calc(28px + env(safe-area-inset-right)); bottom: calc(34px + env(safe-area-inset-bottom)); font-size: 34px; background: rgba(150, 30, 50, .5); }
-#t-saltar { right: calc(132px + env(safe-area-inset-right)); bottom: calc(26px + env(safe-area-inset-bottom)); }
-#t-correr { right: calc(40px + env(safe-area-inset-right)); bottom: calc(140px + env(safe-area-inset-bottom)); }
-#t-atras { right: calc(128px + env(safe-area-inset-right)); bottom: calc(112px + env(safe-area-inset-bottom)); }
-.t-btn.chico { width: 54px; height: 54px; font-size: 20px; }
-body.es-tactil #minimapa { top: calc(84px + env(safe-area-inset-top)); bottom: auto; width: 120px; height: 120px; }
+.t-btn.grande { width: calc(92px * var(--k)); height: calc(92px * var(--k)); right: calc(28px * var(--k) + env(safe-area-inset-right)); bottom: calc(34px * var(--k) + env(safe-area-inset-bottom)); font-size: calc(34px * var(--k)); background: rgba(150, 30, 50, .5); }
+#t-saltar { right: calc(132px * var(--k) + env(safe-area-inset-right)); bottom: calc(26px * var(--k) + env(safe-area-inset-bottom)); }
+#t-correr { right: calc(40px * var(--k) + env(safe-area-inset-right)); bottom: calc(140px * var(--k) + env(safe-area-inset-bottom)); }
+#t-atras { right: calc(128px * var(--k) + env(safe-area-inset-right)); bottom: calc(112px * var(--k) + env(safe-area-inset-bottom)); }
+.t-btn.chico { width: calc(54px * var(--k)); height: calc(54px * var(--k)); font-size: calc(20px * var(--k)); }
+body.es-tactil #minimapa { top: calc(84px + env(safe-area-inset-top)); bottom: auto; width: calc(120px * var(--k)); height: calc(120px * var(--k)); }
 body.es-tactil .btn-redondo.pausa { left: max(14px, env(safe-area-inset-left)); right: auto; transform: none; top: calc(96px + env(safe-area-inset-top)); bottom: auto; }
 body.es-tactil .hud-der { gap: 10px; }
 body.es-tactil .dato b { font-size: 20px; }

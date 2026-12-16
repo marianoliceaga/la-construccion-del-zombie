@@ -42,14 +42,17 @@ export class Entrada {
       this.joy.id = e.pointerId;
       const r = zona.getBoundingClientRect();
       this.joy.x0 = e.clientX; this.joy.y0 = e.clientY;
-      this.base.style.left = `${e.clientX - r.left - 65}px`;
-      this.base.style.top = `${e.clientY - r.top - 65}px`;
+      // el tamaño del joystick depende de la altura de la pantalla (CSS): medio ancho real de la base
+      const m = this.base.offsetWidth / 2 || 65;
+      this.joy.R = m * 0.85;
+      this.base.style.left = `${e.clientX - r.left - m}px`;
+      this.base.style.top = `${e.clientY - r.top - m}px`;
       this.base.style.bottom = 'auto';
       zona.setPointerCapture(e.pointerId);
     });
     zona.addEventListener('pointermove', (e) => {
       if (e.pointerId !== this.joy.id) return;
-      const R = 55;
+      const R = this.joy.R || 55;
       let dx = e.clientX - this.joy.x0, dy = e.clientY - this.joy.y0;
       const d = Math.hypot(dx, dy);
       if (d > R) { dx *= R / d; dy *= R / d; }
