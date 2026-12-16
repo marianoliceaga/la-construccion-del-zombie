@@ -283,7 +283,6 @@ class Minimapa {
     };
     pintar(mapa.asphalt, '#4a4045');
     pintar(mapa.ped, '#8b7b70');
-    pintar(mapa.adoq || [], '#7a6d66');
     for (const b of mapa.blocks) pintar(b.side, '#7d6f68');
     for (const p of mapa.plazas) pintar(p.side, '#7d6f68');
     pintar(mapa.grass, '#4f7a3f');
