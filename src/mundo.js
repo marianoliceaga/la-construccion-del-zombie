@@ -667,7 +667,7 @@ export class Escenario {
     const Y = new THREE.Vector3(0, 1, 0), qq = new THREE.Quaternion();
     const rama = (a, b, r0, r1, seg = 6) => {
       const v = new THREE.Vector3().subVectors(b, a), L = v.length();
-      const g = new THREE.CylinderGeometry(r1, r0, L, seg, 3).toNonIndexed();
+      const g = new THREE.CylinderGeometry(r1, r0, L, seg, 1, true).toNonIndexed();
       g.translate(0, L / 2, 0);
       qq.setFromUnitVectors(Y, v.normalize());
       g.applyQuaternion(qq); g.translate(a.x, a.y, a.z);
@@ -687,31 +687,36 @@ export class Escenario {
       const rr = TX.rng(311 + ie * 17);
       const [cy, rh, rv] = E.copa;
       // tronco + ramas principales + secundarias
-      const partes = [];
+      // se anotan las piezas y se arman dos versiones: cerca (redonda) y lejos (pocas caras, sin ramitas)
+      const piezas = [];
+      const pieza = (a, b, r0, r1, seg, ramita = false) => piezas.push([a, b, r0, r1, seg, ramita]);
       const base = new THREE.Vector3(0, 0, 0), horq = new THREE.Vector3(0.15, E.fuste, -0.1);
-      // tronco con ensanche en la base (raíces) y algo de torsión
+      // tronco con ensanche en la base (raíces)
       const cuello = new THREE.Vector3(0.03, 0.55, -0.02);
-      partes.push(rama(base, cuello, E.grosor * 1.5, E.grosor, 14));
-      partes.push(rama(cuello, horq, E.grosor, E.grosor * 0.75, 14));
+      pieza(base, cuello, E.grosor * 1.5, E.grosor, 12);
+      pieza(cuello, horq, E.grosor, E.grosor * 0.75, 12);
       const puntas = [];
       for (let k = 0; k < E.ramas; k++) {
         const a = (k / E.ramas) * PI * 2 + rr() * 0.6;
         const fin = new THREE.Vector3(Math.cos(a) * rh * 0.55 * E.abre, cy - rv * 0.15 + rr() * rv * 0.4, Math.sin(a) * rh * 0.55 * E.abre);
         const medio = horq.clone().lerp(fin, 0.5); medio.y += 0.4;
-        partes.push(rama(horq, medio, E.grosor * 0.62, E.grosor * 0.42, 10));
-        partes.push(rama(medio, fin, E.grosor * 0.42, E.grosor * 0.18, 8));
+        pieza(horq, medio, E.grosor * 0.62, E.grosor * 0.42, 8);
+        pieza(medio, fin, E.grosor * 0.42, E.grosor * 0.18, 6);
         puntas.push(fin);
         for (let j = 0; j < 2; j++) {
           const b = new THREE.Vector3(fin.x + (rr() - 0.5) * rh * 0.6, fin.y + rr() * rv * 0.5, fin.z + (rr() - 0.5) * rh * 0.6);
-          partes.push(rama(medio.clone().lerp(fin, 0.6), b, E.grosor * 0.2, E.grosor * 0.07, 5));
+          pieza(medio.clone().lerp(fin, 0.6), b, E.grosor * 0.2, E.grosor * 0.07, 4, true);
         }
       }
-      const madera = mergeGeometries(partes.map((g) => { g.deleteAttribute('uv'); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2).map((_, i) => (i % 2 ? g.attributes.position.getY(i >> 1) * 0.35 : (Math.atan2(g.attributes.position.getZ(i >> 1), g.attributes.position.getX(i >> 1)) / PI) * 0.5 + 0.5)), 2)); return conAtributo(g, 0); }));
+      const armar = (lejos) => mergeGeometries(piezas.filter((q) => !(lejos && q[5])).map(([a, b, r0, r1, seg]) => rama(a, b, r0, r1, lejos ? Math.max(4, Math.round(seg / 2)) : seg)).map((g) => { g.deleteAttribute('uv'); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2).map((_, i) => (i % 2 ? g.attributes.position.getY(i >> 1) * 0.35 : (Math.atan2(g.attributes.position.getZ(i >> 1), g.attributes.position.getX(i >> 1)) / PI) * 0.5 + 0.5)), 2)); return conAtributo(g, 0); }));
       // núcleo opaco de la copa (da sombra y cuerpo)
       const nuc = racimo(1, rr); nuc.scale(rh * 0.68, rv * 0.55, rh * 0.68); nuc.translate(0, cy, 0);
       nuc.computeVertexNormals();
+      const nucLejos = racimo(0, rr); nucLejos.scale(rh * 0.68, rv * 0.55, rh * 0.68); nucLejos.translate(0, cy, 0);
+      nucLejos.computeVertexNormals();
       // las ramas conservan las normales suaves del cilindro (recalcularlas después de unir las deja facetadas)
-      const tronco = mergeGeometries([madera, conAtributo(nuc, 1)]);
+      const tronco = mergeGeometries([armar(false), conAtributo(nuc, 1)]);
+      const troncoLejos = mergeGeometries([armar(true), conAtributo(nucLejos, 1)]);
 
       // racimos de hojas dentro de la envolvente de la copa (versión cercana y versión liviana para lejos)
       const lr = [], lrLejos = [];
@@ -753,7 +758,7 @@ export class Escenario {
       }
       const hojas = mergeGeometries(lr);
       const hojasLejos = mergeGeometries(lrLejos);
-      return { tronco, hojas, hojasLejos };
+      return { tronco, troncoLejos, hojas, hojasLejos };
     });
 
     // especie por tramo de cuadra (las calles mendocinas suelen tener una especie dominante)
@@ -814,7 +819,7 @@ export class Escenario {
           iT.setColorAt(k, ct);
         });
         for (const im of [iC, iT]) { im.computeBoundingSphere(); im.receiveShadow = true; c.grupo.add(im); }
-        (c.lodHojas ||= []).push({ im: iC, cerca: G.hojas, lejos: G.hojasLejos });
+        (c.lodHojas ||= []).push({ im: iC, cerca: G.hojas, lejos: G.hojasLejos }, { im: iT, cerca: G.tronco, lejos: G.troncoLejos });
         // el pase de AO no respeta el alphaTest de las hojas ni el núcleo invisible: los árboles quedan fuera
         this.sinAO.push(iC, iT);
         (c.menores ||= []).push(iC, iT);
@@ -877,7 +882,7 @@ export class Escenario {
 
   // ------------------------------------------------------------------ carteles de comercios
   carteles() {
-    const { textura, uv } = TX.atlasCarteles();
+    const { textura, uv } = TX.atlasCarteles(this.calidad.detalle >= 2 ? 1 : 0.5);
     textura.anisotropy = 4;
     const mat = new THREE.MeshStandardMaterial({ map: textura, emissiveMap: textura, emissive: 0xffffff, emissiveIntensity: 0.45, roughness: 0.6 });
     const usados = [];
@@ -936,7 +941,7 @@ export class Escenario {
   nombresDeCalles() {
     const nombres = this.mapa.names.filter((n) => n);
     const idx = new Map(nombres.map((n, i) => [n, i]));
-    const { textura, uv } = TX.atlasCalles(nombres);
+    const { textura, uv } = TX.atlasCalles(nombres, this.calidad.detalle >= 2 ? 1 : 0.5);
     textura.anisotropy = 4;
     this.M.calle = new THREE.MeshStandardMaterial({ map: textura, roughness: 0.5 });
     const m2 = this.m2;

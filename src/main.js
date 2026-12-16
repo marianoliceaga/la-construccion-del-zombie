@@ -30,7 +30,7 @@ function calidadAuto() {
   return nucleos >= 4 ? 'alta' : 'media';
 }
 const nivel = eleccion === 'auto' ? calidadAuto() : eleccion;
-const Q = PRESETS[nivel];
+const Q = { ...PRESETS[nivel], movil: tactil };
 $('sel-calidad').value = eleccion;
 $('sel-calidad').addEventListener('change', (e) => {
   localStorage.setItem('lcdz-calidad', e.target.value);
@@ -86,7 +86,7 @@ async function arrancar() {
   // avatares realistas en paralelo con el mapa; si fallan, quedan los personajes simples
   const simples = new URLSearchParams(location.search).get('personajes') === 'simples';
   const promReales = simples ? Promise.resolve(null)
-    : cargarReales().catch((e) => { console.warn('Personajes realistas no disponibles:', e); return null; });
+    : cargarReales(null, Q.nivel !== 'alta').catch((e) => { console.warn('Personajes realistas no disponibles:', e); return null; });
   mapa = await cargarMapa();
   barraCarga(0.58);
   await esperarCuadro();
@@ -97,6 +97,8 @@ async function arrancar() {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.8;
   renderer.shadowMap.enabled = Q.sombras > 0;
+  // en celulares el mapa de sombras se recalcula un cuadro sí y uno no (la mitad de llamadas de sombra)
+  if (Q.movil) renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   camara = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.25, 12000);
 
@@ -126,6 +128,7 @@ async function arrancar() {
   juego.prota.mesh.position.set(0, 0.2, -8);
   ubicarCamaraMenu(0);
   renderer.compile(esc.scene, camara);
+  renderer.shadowMap.needsUpdate = true;
   post.render(0);
   esc.scene.remove(p1.mesh, p2.mesh);
   juego.prota.mesh.visible = false;
@@ -176,7 +179,16 @@ function resolucionDinamica(dt) {
 // ------------------------------------------------------------------ bucle
 let pausado = false;
 let tHud = 0;
-function bucle() {
+// En celulares con pantalla de 90/120 Hz se dibuja a 60 cuadros por segundo como máximo:
+// menos calor y batería, y el celular no baja la frecuencia del procesador a mitad de la partida
+const INTERVALO = 1000 / 60;
+let siguiente = 0, nCuadro = 0;
+function bucle(t) {
+  if (Q.movil && t) {
+    if (t < siguiente - 1) return;
+    siguiente = Math.max(siguiente + INTERVALO, t);
+  }
+  if (Q.movil && renderer.shadowMap.enabled) renderer.shadowMap.needsUpdate = (nCuadro++ & 1) === 0;
   const dt = Math.min(0.1, reloj.getDelta());
   if (juego.estado === 'inactivo') {
     ubicarCamaraMenu(dt);

@@ -26,6 +26,15 @@ function tex(canvas, { repeat = true, srgb = true, aniso = 8 } = {}) {
   return t;
 }
 
+// copia reducida de un lienzo (atlas de carteles en calidades bajas: un cuarto de memoria de video)
+function reducir(c, f) {
+  if (f >= 1) return c;
+  const [d, x] = lienzo(Math.round(c.width * f), Math.round(c.height * f));
+  x.imageSmoothingQuality = 'high';
+  x.drawImage(c, 0, 0, d.width, d.height);
+  return d;
+}
+
 function ruido(ctx, w, h, n, colores, rmin, rmax, alpha, r) {
   for (let i = 0; i < n; i++) {
     ctx.globalAlpha = alpha * (0.4 + r() * 0.6);
@@ -354,7 +363,7 @@ export const RUBROS = {
   vinoteca: ['VINOTECA', '#5b0e2d', '#f3d9a4', '🍷'],
 };
 
-export function atlasCarteles() {
+export function atlasCarteles(escala = 1) {
   const claves = Object.keys(RUBROS);
   const W = 512, H = 128, COLS = 4;
   const filas = Math.ceil(claves.length / COLS);
@@ -373,7 +382,7 @@ export function atlasCarteles() {
     x.fillText(full, cx + W / 2, cy + H / 2 + 4);
     uv[k] = [(i % COLS) / COLS, 1 - (Math.floor(i / COLS) + 1) / filas, 1 / COLS, 1 / filas];
   });
-  const t = tex(c, { repeat: false });
+  const t = tex(reducir(c, escala), { repeat: false });
   return { textura: t, uv };
 }
 
@@ -389,7 +398,7 @@ export function abreviar(n) {
 }
 
 // Atlas de nombres de calles (carteles de esquina)
-export function atlasCalles(nombres) {
+export function atlasCalles(nombres, escala = 1) {
   const W = 512, H = 80, COLS = 4;
   const filas = Math.ceil(nombres.length / COLS);
   const [c, x] = lienzo(W * COLS, Math.max(H, H * filas));
@@ -406,7 +415,7 @@ export function atlasCalles(nombres) {
     x.fillText(t, cx + W / 2, cy + H / 2 + 2);
     uv.push([(i % COLS) / COLS, 1 - (Math.floor(i / COLS) + 1) / filas, 1 / COLS, 1 / filas]);
   });
-  return { textura: tex(c, { repeat: false }), uv };
+  return { textura: tex(reducir(c, escala), { repeat: false }), uv };
 }
 
 // Trencadís de los maceteros de la peatonal Sarmiento: venecitas y azulejos partidos de colores con pastina blanca.

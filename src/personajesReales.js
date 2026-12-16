@@ -27,14 +27,15 @@ function rotModelo(o, raiz, q) {
   return q;
 }
 
-export async function cargarReales(progreso) {
+// ligero: texturas 4 veces más chicas (calidad media y baja, celulares): menos descarga y memoria de video
+export async function cargarReales(progreso, ligero = false) {
   const loader = new GLTFLoader();
   const archivos = ['animaciones', 'protagonista', ...TRAJES];
   const avance = archivos.map(() => 0);
   const pesos = [0.9, 1.4, ...TRAJES.map(() => 0.55)];
   const total = pesos.reduce((a, b) => a + b, 0);
   const avisar = () => progreso && progreso(avance.reduce((a, v, i) => a + v * pesos[i], 0) / total);
-  const res = await Promise.all(archivos.map((a, i) => loader.loadAsync(BASE + a + '.glb', (e) => {
+  const res = await Promise.all(archivos.map((a, i) => loader.loadAsync(BASE + (ligero && a !== 'animaciones' ? 'movil/' : '') + a + '.glb', (e) => {
     if (e.total) { avance[i] = e.loaded / e.total; avisar(); }
   })));
   return new Reales(res[0], res[1], res.slice(2));

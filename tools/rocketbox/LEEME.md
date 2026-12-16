@@ -26,5 +26,6 @@ Los personajes realistas del juego salen de [Microsoft Rocketbox](https://github
    - `protagonista.glb`: Male_Adult_06, con S = 2048
    - `traje1..7.glb`: Business_Male_01..07, con S = 1024
    - `animaciones.glb`
+   - `movil/`: versiones livianas para calidad media y baja, con texturas 4 veces más chicas (protagonista con S = 1024, trajes con S = 512)
 
 `inspeccionar.html` muestra la estructura de un FBX: huesos, materiales, escala y avance de la raíz.
