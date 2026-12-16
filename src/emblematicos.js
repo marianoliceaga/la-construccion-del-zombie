@@ -1,5 +1,6 @@
-// Edificios emblemáticos de la manzana frente a la Plaza Independencia, sobre calle Chile:
-// el Plaza Hotel (hoy Park Hyatt, 1922) con su torre nueva detrás, y el Teatro Independencia (1925).
+// Edificios emblemáticos: la manzana frente a la Plaza Independencia sobre calle Chile, con el
+// Plaza Hotel (hoy Park Hyatt, 1922) y su torre nueva detrás y el Teatro Independencia (1925),
+// y el Banco de la Nación en la esquina de Necochea y 9 de Julio.
 // Fachadas con textura de módulo (color, relieve y rugosidad) y la geometría que da volumen:
 // columnas, frontones, cornisas, balaustradas y escalinatas.
 import * as THREE from 'three';
@@ -191,11 +192,16 @@ const enManzana = (t, s) => [CHILE.x + CHILE.dx * t + ADENTRO[0] * s, CHILE.y + 
 const LOTES_HOTEL = [[-47.8, 55.4], [-47.8, 86.4], [-46.1, 94.1]];
 const LOTE_FONDO = [-58.65, 57.7];
 
-export function claseLoteManzanaHyatt(pts) {
+// Lotes del mapa que ocupa el Banco Nación en Necochea y 9 de Julio (los reemplaza el banco)
+const LOTES_BANCO = [[475.6, 287.1], [491.8, 301.2], [505.1, 302.9], [510.6, 333.8]];
+
+// Clase de un lote del mapa que arma un edificio emblemático: 'hotel', 'banco', 'fondo' o null
+export function claseLoteEmblematico(pts) {
   let cx = 0, cy = 0;
   for (const p of pts) { cx += p[0]; cy += p[1]; }
   cx /= pts.length; cy /= pts.length;
   if (LOTES_HOTEL.some(([x, y]) => Math.hypot(cx - x, cy - y) < 1.5)) return 'hotel';
+  if (LOTES_BANCO.some(([x, y]) => Math.hypot(cx - x, cy - y) < 1.5)) return 'banco';
   if (Math.hypot(cx - LOTE_FONDO[0], cy - LOTE_FONDO[1]) < 1.5) return 'fondo';
   return null;
 }
@@ -383,3 +389,125 @@ export function teatroIndependencia(mundo, pts0) {
   local.applyMatrix4(Mf);
   grupo.add(local);
 }
+
+// ------------------------------------------------------------------ Banco de la Nación (Necochea y 9 de Julio)
+// Un solo piso muy alto de piedra gris sobre zócalo de granito rojo: columnas jónicas adosadas entre
+// ventanales en arco, entablamento con dentículos y ático con balaustradas. En la ochava, un pórtico
+// de cuatro columnas exentas con la puerta, el reloj en su cartela y la escalinata entre los granitos.
+const ESQ_BANCO = [504.9, 272.3]; // esquina de los lotes sobre la ochava
+const POR_NECOCHEA = [-0.9775, 0.2117]; // hacia el oeste por Necochea
+const POR_9JULIO = [0.2252, 0.9743]; // hacia el norte por 9 de Julio
+
+const OCH = 5, FRENTE = 35.9, FONDO = 58;
+const enBanco = (a, b) => [ESQ_BANCO[0] + POR_NECOCHEA[0] * a + POR_9JULIO[0] * b, ESQ_BANCO[1] + POR_NECOCHEA[1] * a + POR_9JULIO[1] * b];
+const PTS_BANCO = antihorario([enBanco(FRENTE, 0), enBanco(OCH, 0), enBanco(0, OCH), enBanco(0, FONDO), enBanco(FRENTE, FONDO)]);
+
+// ¿El punto cae dentro del banco? (para no colgarle carteles de negocios: tiene sus placas de bronce)
+export function dentroBancoNacion(x, y) {
+  let c = false;
+  for (let i = 0, j = PTS_BANCO.length - 1; i < PTS_BANCO.length; j = i++) {
+    const [xi, yi] = PTS_BANCO[i], [xj, yj] = PTS_BANCO[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+
+export function bancoNacion(mundo) {
+  const pts = PTS_BANCO;
+  const muros = pts.map((p, i) => muro(p, pts[(i + 1) % pts.length]));
+  const iOch = muros.findIndex((m) => Math.abs(m.L - OCH * Math.SQRT2) < 0.3);
+  const aCalle = (m) => calle(mundo.m2.tipo(m.mx + m.nx * 3, m.my + m.ny * 3));
+  const H = 11.7, TEX_H = 13.2, MOD = 4.0;
+  mundo.lote(pts, H, 6, '#cfccc4', 17, null);
+  const tx = TX.texBancoNacion();
+  const grupo = mundo.chunk(muros[iOch].mx, muros[iOch].my).grupo;
+  grupo.add(revestir(mundo, pts, H, matFachada(tx), MOD, TEX_H, 0.06, (m) => m !== muros[iOch] && aCalle(m)));
+
+  const P = { piedra: [], clara: [], granito: [], hierro: [], puerta: [], blanco: [], bronce: [] };
+  const aMundo = (lista, M) => { for (const g of lista) g.applyMatrix4(M); };
+  for (const m of muros) {
+    if (m !== muros[iOch] && !aCalle(m)) continue;
+    const L = m.L, M = marco(m), loc = { piedra: [], clara: [], granito: [] };
+    const och = m === muros[iOch];
+    // zócalo de granito saliente y entablamento: listel, cornisa con dentículos y albardilla
+    caja(loc.granito, L + 0.2, 1.6, 0.14, 0, 0, 0.07);
+    caja(loc.piedra, L + 0.6, 0.16, 0.34, 0, 10.95, 0.17);
+    for (let x = -L / 2 + 0.15; x <= L / 2 - 0.1; x += 0.28) caja(loc.clara, 0.13, 0.16, 0.16, x, 11.0, 0.42);
+    caja(loc.piedra, L + 0.9, 0.42, och ? 1.7 : 0.82, 0, 11.16, och ? 0.85 : 0.41);
+    caja(loc.clara, L + 1.0, 0.12, och ? 1.8 : 0.9, 0, 11.58, och ? 0.9 : 0.45);
+    if (och) {
+      // pórtico: entablamento sobre las columnas exentas, columnas, podio de granito y escalinata
+      caja(loc.piedra, L, 0.95, 1.2, 0, 10.0, 0.6);
+      caja(loc.clara, L, 0.08, 1.25, 0, 10.45, 0.62);
+      for (const x of [-2.95, -1.55, 1.55, 2.95]) {
+        columna(loc.piedra, x, 1.6, 0.6, 8.4, 0.42, 'jonico');
+        const wx = m.mx + m.ux * x + m.nx * 0.6, wy = m.my + m.uy * x + m.ny * 0.6;
+        mundo.m2.agregarBajo(wx, wy, Math.atan2(m.uy, m.ux), 0.5, 0.5, 10);
+      }
+      for (const sg of [-1, 1]) caja(loc.granito, L / 2 - 1.3, 1.6, 1.15, sg * (L / 4 + 0.65), 0, 0.575);
+      for (let k = 0; k < 8; k++) caja(loc.granito, 2.6, 0.2 * (k + 1), 0.3, 0, 0, 2.4 - k * 0.3 - 0.15);
+      mundo.m2.agregarBajo(m.mx + m.nx * 1.2, m.my + m.ny * 1.2, Math.atan2(m.uy, m.ux), L / 2, 1.2, 0.6);
+      // puerta de dos hojas con tableros, dintel con cornisa, cartela con el reloj
+      caja(P.puerta, 2.3, 4.5, 0.1, 0, 1.6, 0.05);
+      aMundo(P.puerta, M);
+      const hojas = [];
+      for (const x of [-0.56, 0.56]) {
+        caja(hojas, 0.8, 2.2, 0.08, x, 2.0, 0.12);
+        caja(hojas, 0.8, 1.4, 0.08, x, 4.4, 0.12);
+        caja(hojas, 0.22, 0.12, 0.1, x, 3.95, 0.14);
+      }
+      caja(hojas, 0.06, 4.5, 0.12, 0, 1.6, 0.11);
+      caja(loc.clara, 2.9, 0.22, 0.3, 0, 6.1, 0.15);
+      caja(loc.piedra, 3.2, 0.35, 0.45, 0, 6.32, 0.22);
+      caja(loc.clara, 2.5, 0.75, 0.16, 0, 6.67, 0.08);
+      const reloj = new THREE.CylinderGeometry(0.42, 0.42, 0.08, 28); reloj.rotateX(PI / 2); reloj.translate(0, 8.05, 0.22);
+      const aro = new THREE.TorusGeometry(0.47, 0.07, 6, 28); aro.translate(0, 8.05, 0.22);
+      loc.clara.push(aro);
+      for (const sg of [-1, 1]) {
+        const voluta = new THREE.TorusGeometry(0.16, 0.05, 5, 12, PI * 1.5); voluta.rotateZ(sg > 0 ? 0 : PI / 2); voluta.translate(sg * 0.62, 7.75, 0.14);
+        const hoja = new THREE.SphereGeometry(1, 8, 6); hoja.scale(0.5, 0.18, 0.1); hoja.rotateZ(sg * 0.5); hoja.translate(sg * 0.55, 8.55, 0.14);
+        loc.clara.push(voluta, hoja);
+      }
+      const remate = new THREE.SphereGeometry(1, 10, 6, 0, PI * 2, 0, PI / 2); remate.scale(0.35, 0.3, 0.12); remate.translate(0, 8.6, 0.12);
+      loc.clara.push(remate);
+      const ag1 = new THREE.BoxGeometry(0.04, 0.3, 0.02); ag1.translate(0, 8.15, 0.27);
+      const ag2 = new THREE.BoxGeometry(0.22, 0.035, 0.02); ag2.translate(0.1, 8.05, 0.27);
+      aMundo([reloj], M); P.blanco.push(reloj);
+      aMundo([ag1, ag2], M); P.hierro.push(ag1, ag2);
+      aMundo(hojas, M); P.puerta.push(...hojas);
+      // ático: dados en los extremos y balaustrada al medio, con el mástil
+      for (const sg of [-1, 1]) caja(loc.piedra, 1.7, 1.35, 0.9, sg * (L / 2 - 0.85), 11.7, -0.3);
+      balaustrada(loc.clara, L - 3.4, 0, 11.7, -0.25, 1.2, 0.38);
+      const mastil = new THREE.CylinderGeometry(0.05, 0.07, 6.5, 8); mastil.translate(0, 11.7 + 3.25, -1.2);
+      aMundo([mastil], M); P.hierro.push(mastil);
+    } else {
+      // columnas jónicas adosadas entre los ventanales y ático con balaustradas entre dados
+      const nb = Math.max(1, Math.round(L / MOD)), paso = L / nb;
+      for (let k = 0; k <= nb; k++) {
+        const x = -L / 2 + k * paso;
+        columna(loc.piedra, x, 1.6, 0.2, 8.4, 0.4, 'jonico');
+        caja(loc.piedra, 0.95, 1.35, 0.9, x, 11.7, -0.3);
+        caja(loc.clara, 1.05, 0.1, 1.0, x, 13.05, -0.3);
+        if (k < nb) balaustrada(loc.clara, paso - 0.95, x + paso / 2, 11.7, -0.25, 1.2, 0.38);
+      }
+    }
+    for (const k of Object.keys(loc)) { aMundo(loc[k], M); P[k].push(...loc[k]); }
+  }
+  const local = new THREE.Group();
+  juntar(local, [
+    [P.piedra, MAT_COLOR, false, 0xcfccc4], [P.clara, MAT_COLOR, false, 0xdad7d0], [P.granito, MAT_COLOR, false, 0x7d4c42],
+    [P.puerta, MAT_COLOR, false, 0xb7b3aa], [P.hierro, MAT_COLOR, false, 0x2a2a29], [P.blanco, MAT_COLOR, false, 0xf4f2ec],
+  ]);
+  // placas de bronce con el nombre a los lados de la escalinata (una sola malla)
+  const och = muros[iOch], placas = [];
+  for (const sg of [-1, 1]) {
+    const g = new THREE.PlaneGeometry(2.1, 0.15); g.translate(sg * (och.L / 4 + 0.65), 0.95, 1.16); placas.push(g);
+  }
+  const gp = mergeGeometries(placas); gp.applyMatrix4(marco(och));
+  local.add(new THREE.Mesh(gp, new THREE.MeshStandardMaterial({
+    map: TX.texInscripcion('BANCO DE LA NACIÓN ARGENTINA', '#b38d45', 1344, 96), roughness: 0.35, metalness: 0.8,
+  })));
+  grupo.add(local);
+}
+
+export { muro, marco, caja, panel, columna, balaustrada, fronton, revestir, juntar, MAT_COLOR, matFachada };

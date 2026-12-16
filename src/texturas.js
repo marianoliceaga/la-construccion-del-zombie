@@ -363,27 +363,115 @@ export const RUBROS = {
   vinoteca: ['VINOTECA', '#5b0e2d', '#f3d9a4', '🍷'],
 };
 
-export function atlasCarteles(escala = 1) {
-  const claves = Object.keys(RUBROS);
-  const W = 512, H = 128, COLS = 4;
-  const filas = Math.ceil(claves.length / COLS);
-  const [c, x] = lienzo(W * COLS, H * filas);
-  const uv = {};
-  claves.forEach((k, i) => {
+// Estilo del cartel de un comercio real: las marcas conocidas con sus colores; el resto, según el rubro,
+// con variantes (fondo, letra y tipografía) elegidas por el nombre para que la cuadra no se repita.
+const MARCAS = {
+  'Banco Santander': ['#ec0000', '#ffffff', 'sans'], 'Personal': ['#00a3e0', '#ffffff', 'sans'],
+  'Havanna': ['#13294b', '#f1e4c6', 'cursiva'], 'Banco Hipotecario': ['#f26a21', '#ffffff', 'sans'],
+  'Pago Fácil · Western Union': ['#ffdd00', '#111111', 'sans'], 'Pago Fácil': ['#ffdd00', '#111111', 'sans'],
+  'Aerolíneas Argentinas': ['#0b2a5b', '#ffffff', 'sans'], 'Banco Nación': ['#0b4ea2', '#ffffff', 'serif'],
+  'Banco Galicia': ['#f26b1d', '#ffffff', 'sans'], 'Banco Supervielle': ['#d6001c', '#ffffff', 'sans'],
+  'BBVA': ['#004481', '#ffffff', 'sans'], 'Banco Macro': ['#003f7f', '#ffffff', 'sans'], 'ICBC': ['#c4161c', '#ffffff', 'sans'],
+  'Subway': ['#008c15', '#ffc600', 'sans'], "McDonald's": ['#da291c', '#ffc72c', 'sans'], 'Starbucks': ['#00704a', '#ffffff', 'sans'],
+  'Claro': ['#da291c', '#ffffff', 'sans'], 'Movistar': ['#019df4', '#ffffff', 'sans'], 'Grido': ['#0055a5', '#ffffff', 'sans'],
+  'Carrefour Express': ['#ffffff', '#1e4fa1', 'sans'],
+};
+const ESTILOS = {
+  cafe: [['#3a2a20', '#f2e3c6', 'serif'], ['#111111', '#d8b56a', 'cursiva'], ['#f3efe6', '#3a2a20', 'serif']],
+  resto: [['#141414', '#f4f1ea', 'serif'], ['#5a1424', '#f3dcaa', 'serif'], ['#20352a', '#eae3cf', 'cursiva']],
+  rapida: [['#c62828', '#ffffff', 'sans'], ['#f6c400', '#7a1010', 'sans']],
+  bar: [['#101010', '#ff5fa2', 'cursiva'], ['#101820', '#7fe3ff', 'sans']],
+  ropa: [['#f5f5f2', '#111111', 'fina'], ['#111111', '#f5f5f2', 'fina'], ['#2b2b2b', '#e8d9b8', 'serif']],
+  turismo: [['#ffffff', '#0b4f9c', 'sans'], ['#0b4f9c', '#ffffff', 'sans']],
+  banco: [['#0d3b66', '#ffffff', 'serif']], pagos: [['#fbc02d', '#1a237e', 'sans']],
+  vinoteca: [['#4a0f1f', '#e9cf94', 'serif'], ['#1b1b1b', '#c9a25a', 'serif']],
+  libreria: [['#1f3b2d', '#efe6cf', 'serif'], ['#1f3c88', '#ffffff', 'sans']], farmacia: [['#ffffff', '#0f8a4a', 'sans'], ['#0f8a4a', '#ffffff', 'sans']],
+  celulares: [['#ffffff', '#222222', 'sans'], ['#1565c0', '#ffffff', 'sans']], electro: [['#263238', '#4fc3f7', 'sans'], ['#f2f2f2', '#c62828', 'sans']],
+  hostel: [['#2e6f6a', '#ffffff', 'sans']], hotel: [['#1a1a2e', '#e0c068', 'serif'], ['#f4f1ea', '#1a1a2e', 'serif']],
+  peluqueria: [['#111111', '#f0d6e8', 'cursiva'], ['#f6eef2', '#6a1b9a', 'fina']],
+  galeria: [['#2b2b2b', '#f0e6cf', 'serif'], ['#e9e4da', '#2b2b2b', 'fina']],
+  otro: [['#f2efe8', '#1d1d1d', 'sans'], ['#1d1d1d', '#f2efe8', 'sans'], ['#7a1f1f', '#ffffff', 'sans'],
+    ['#123a5a', '#ffffff', 'sans'], ['#2f4f2f', '#f2efe8', 'serif'], ['#ffffff', '#b71c1c', 'sans']],
+};
+function estiloCartel(n, rubro) {
+  if (MARCAS[n]) return MARCAS[n];
+  const v = ESTILOS[rubro] || [[RUBROS[rubro]?.[1] || '#222', RUBROS[rubro]?.[2] || '#fff', 'sans']];
+  let h = 0; for (const ch of n) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return v[h % v.length];
+}
+const FUENTES = {
+  sans: (fs) => `700 ${fs}px "Trebuchet MS", Arial, Helvetica, sans-serif`,
+  serif: (fs) => `600 ${fs}px Georgia, "Times New Roman", serif`,
+  cursiva: (fs) => `italic 600 ${fs}px Georgia, "Times New Roman", serif`,
+  fina: (fs) => `300 ${fs}px "Helvetica Neue", Helvetica, Arial, sans-serif`,
+  impacto: (fs) => `400 ${fs}px Anton, Impact, sans-serif`,
+};
+
+// Atlas de carteles de comercios: los genéricos por rubro y los de cada comercio real con nombre (claves r0, r1, ...;
+// los nombres repetidos comparten celda). Es una máscara de un solo canal (la letra); el fondo y el color de la
+// letra van por vértice, así entran los ~1000 carteles del mapa en una textura chica y son una llamada por chunk.
+export function atlasCarteles(escala = 1, reales = [], maxTex = 4096) {
+  const celdas = [];
+  const uv = {}, colores = {};
+  for (const k of Object.keys(RUBROS)) {
     const [txt, fondo, letra, icono] = RUBROS[k];
-    const cx = (i % COLS) * W, cy = Math.floor(i / COLS) * H;
-    x.fillStyle = fondo; x.fillRect(cx, cy, W, H);
-    x.strokeStyle = 'rgba(255,255,255,0.35)'; x.lineWidth = 6; x.strokeRect(cx + 6, cy + 6, W - 12, H - 12);
-    x.fillStyle = letra; x.textAlign = 'center'; x.textBaseline = 'middle';
-    let fs = 72;
-    x.font = `400 ${fs}px Anton, Impact, sans-serif`;
-    const full = icono ? `${icono} ${txt}` : txt;
-    while (x.measureText(full).width > W - 50 && fs > 30) { fs -= 4; x.font = `400 ${fs}px Anton, Impact, sans-serif`; }
-    x.fillText(full, cx + W / 2, cy + H / 2 + 4);
-    uv[k] = [(i % COLS) / COLS, 1 - (Math.floor(i / COLS) + 1) / filas, 1 / COLS, 1 / filas];
+    const ic = icono === '✚' || icono === '★' ? icono + ' ' : '';
+    celdas.push({ txt: ic + txt, fuente: 'impacto', claves: [k] });
+    colores[k] = [fondo, letra];
+  }
+  const porNombre = new Map();
+  reales.forEach((r, k) => {
+    const [fondo, letra, fuente] = estiloCartel(r.n, r.c);
+    const id = `${r.n}|${fondo}|${letra}|${fuente}`;
+    let cel = porNombre.get(id);
+    if (!cel) { cel = { txt: r.n, fuente, claves: [] }; porNombre.set(id, cel); celdas.push(cel); }
+    cel.claves.push('r' + k);
+    colores['r' + k] = [fondo, letra];
   });
-  const t = tex(reducir(c, escala), { repeat: false });
-  return { textura: t, uv };
+  // celda de 4:1; la más grande que entre en la textura
+  let CW = Math.round(320 * escala), CH = CW / 4, W = 0, filas = 0;
+  for (;;) {
+    W = Math.min(maxTex, 4096);
+    const cols = Math.floor(W / CW);
+    filas = Math.ceil(celdas.length / cols);
+    if (filas * CH <= Math.min(maxTex, 8192) || CW <= 64) { W = cols * CW; break; }
+    CW -= 32; CH = CW / 4;
+  }
+  const cols = W / CW, H = filas * CH;
+  const datos = new Uint8Array(W * H);
+  // se dibuja fila por fila en un lienzo chico y se copia el canal rojo
+  const [c, x] = lienzo(W, CH);
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  for (let f = 0; f < filas; f++) {
+    x.fillStyle = '#000'; x.fillRect(0, 0, W, CH);
+    for (let col = 0; col < cols; col++) {
+      const i = f * cols + col;
+      if (i >= celdas.length) break;
+      const cel = celdas[i], cx = col * CW;
+      // filete interior tenue, como los carteles de chapa pintada
+      x.strokeStyle = 'rgba(255,255,255,0.25)'; x.lineWidth = Math.max(1, CH * 0.03);
+      x.strokeRect(cx + CH * 0.08, CH * 0.08, CW - CH * 0.16, CH * 0.84);
+      x.fillStyle = '#fff';
+      let fs = Math.round(CH * 0.6);
+      x.font = FUENTES[cel.fuente](fs);
+      while (x.measureText(cel.txt).width > CW - CH * 0.45 && fs > CH * 0.2) { fs -= 1; x.font = FUENTES[cel.fuente](fs); }
+      x.fillText(cel.txt, cx + CW / 2, CH / 2 + CH * 0.03);
+      const v0 = (filas - 1 - f) * CH / H;
+      for (const k of cel.claves) uv[k] = [cx / W, v0, CW / W, CH / H];
+    }
+    const img = x.getImageData(0, 0, W, CH).data;
+    for (let yy = 0; yy < CH; yy++) {
+      const fila = (filas - 1 - f) * CH + (CH - 1 - yy);
+      const o = fila * W, oi = yy * W * 4;
+      for (let xx = 0; xx < W; xx++) datos[o + xx] = img[oi + xx * 4];
+    }
+  }
+  const t = new THREE.DataTexture(datos, W, H, THREE.RedFormat, THREE.UnsignedByteType);
+  t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.needsUpdate = true;
+  return { textura: t, uv, colores };
 }
 
 export function abreviar(n) {
@@ -722,4 +810,302 @@ export function texInscripcion(texto, fondo, ancho = 1024, alto = 96) {
   x.fillStyle = 'rgba(255,255,255,0.45)'; x.fillText(texto, ancho / 2 + 2, alto / 2 + 3);
   x.fillStyle = 'rgba(60,50,40,0.7)'; x.fillText(texto, ancho / 2, alto / 2);
   return tex(c, { repeat: false, aniso: 8 });
+}
+
+// Banco de la Nación, sucursal Mendoza (Necochea y 9 de Julio): piedra gris clara sobre un alto
+// zócalo de granito rojo oscuro. Módulo de 4 m x 13,2 m: ventanal en arco de medio punto con reja
+// baja y clave, arquitrabe y friso lisos, y ático macizo con un tablero rehundido. Las columnas
+// adosadas que separan los módulos, la cornisa con dentículos y las balaustradas van en geometría.
+export function texBancoNacion() {
+  const PI = Math.PI;
+  const P = pintorFachada(256, 1024, 4.0, 13.2, 1941);
+  const { rect, sombra, xc, xa, xr, X, Y, kx, ky } = P;
+  const PIEDRA = '#cfccc4';
+  rect(0, 0, 4.0, 13.2, PIEDRA, 150, 215);
+  ruido(xc, P.W, P.H, 2600, ['#c6c3bb', '#d8d5ce', '#bfbcb4', '#d3d0c8'], 1, 3, 0.22, P.r);
+  // sillería fina: hiladas cada 0,55 m y juntas verticales alternadas
+  for (let y = 1.6, k = 0; y < 10; y += 0.55, k++) {
+    xc.fillStyle = 'rgba(80,78,72,0.32)'; xc.fillRect(0, Y(y) - 1, P.W, 1.6);
+    xa.fillStyle = 'rgb(118,118,118)'; xa.fillRect(0, Y(y) - 1, P.W, 1.6);
+    for (let x = (k % 2) * 0.6; x < 4; x += 1.2) { xc.fillRect(X(x), Y(y + 0.55), 1.2, 0.55 * ky); }
+  }
+  // franjas de las columnas adosadas (un poco más claras, sin juntas)
+  for (const [a, b] of [[0, 0.55], [3.45, 4.0]]) rect(a, 1.6, b, 10.0, '#d6d3cc', 165, 205);
+  // zócalo de granito rojo pulido con juntas
+  rect(0, 0, 4.0, 1.6, '#764a40', 175, 70);
+  const r = P.r;
+  for (let i = 0; i < 700; i++) {
+    xc.fillStyle = ['#5e3a33', '#8a5a4e', '#4f302a', '#9a6a5c'][(r() * 4) | 0];
+    xc.globalAlpha = 0.5; xc.fillRect(r() * P.W, Y(r() * 1.6), 1 + r() * 2, 1 + r() * 2);
+  }
+  xc.globalAlpha = 1;
+  xc.fillStyle = 'rgba(30,18,15,0.6)'; xc.fillRect(0, Y(0.8) - 1, P.W, 1.5); xc.fillRect(X(2.0) - 0.5, Y(1.6), 1.5, 1.6 * ky);
+  rect(0, 1.5, 4.0, 1.62, '#84574c', 200, 60); sombra(0, 4, 1.5, 0.1, 0.3);
+  // ventanal en arco: antepecho, vano con carpintería oscura, reja baja y clave
+  const x0 = 1.0, x1 = 3.0, yA = 2.15, yR = 7.7, rad = (x1 - x0) / 2, xm = (x0 + x1) / 2;
+  rect(x0 - 0.2, 1.95, x1 + 0.2, 2.15, '#dbd8d1', 215, 200); sombra(x0 - 0.2, x1 + 0.2, 1.95, 0.15);
+  // moldura del arco (archivolta)
+  const arco = (ctx, ext, y0) => {
+    ctx.beginPath();
+    ctx.moveTo(X(x0 - ext), Y(y0)); ctx.lineTo(X(x0 - ext), Y(yR));
+    ctx.ellipse(X(xm), Y(yR), (rad + ext) * kx, (rad + ext) * ky, 0, PI, 0);
+    ctx.lineTo(X(x1 + ext), Y(y0)); ctx.closePath();
+  };
+  xc.fillStyle = '#dcd9d2'; arco(xc, 0.22, yA); xc.fill();
+  xa.fillStyle = 'rgb(200,200,200)'; arco(xa, 0.22, yA); xa.fill();
+  const g = xc.createLinearGradient(0, Y(yR + rad), 0, Y(yA));
+  g.addColorStop(0, '#7f909d'); g.addColorStop(0.35, '#3a4652'); g.addColorStop(1, '#1a1f25');
+  xc.fillStyle = g; arco(xc, 0, yA); xc.fill();
+  xa.fillStyle = 'rgb(40,40,40)'; arco(xa, 0, yA); xa.fill();
+  xr.fillStyle = 'rgb(0,30,0)'; arco(xr, 0, yA); xr.fill();
+  // carpintería: parteluz, travesaños y abanico
+  const C = '#2b2a28', t = 0.05;
+  rect(xm - t, yA, xm + t, yR + rad, C, 70, 150);
+  for (const y of [4.0, 6.0, yR]) rect(x0, y - t, x1, y + t, C, 70, 150);
+  xc.strokeStyle = C; xc.lineWidth = 0.09 * kx;
+  for (let k = 1; k < 4; k++) {
+    const a = PI + (k * PI) / 4;
+    xc.beginPath(); xc.moveTo(X(xm), Y(yR)); xc.lineTo(X(xm + Math.cos(a) * rad), Y(yR - Math.sin(a) * rad)); xc.stroke();
+  }
+  xc.globalAlpha = 0.12; xc.fillStyle = '#e4ecf2';
+  xc.fillRect(X(x0 + 0.1), Y(yR), X(xm - 0.15) - X(x0 + 0.1), (yR - 4.2) * ky);
+  xc.globalAlpha = 1;
+  // reja baja de hierro
+  rect(x0, 3.4, x1, 3.48, '#1d1d1c', 90, 120);
+  for (let x = x0 + 0.1; x < x1; x += 0.13) rect(x - 0.016, yA, x + 0.016, 3.45, '#1d1d1c', 90, 120);
+  // clave y ménsula sobre el arco
+  rect(xm - 0.2, yR + rad - 0.05, xm + 0.2, yR + rad + 0.55, '#e0ddd6', 235, 200);
+  sombra(xm - 0.2, xm + 0.2, yR + rad - 0.05, 0.2, 0.35);
+  // arquitrabe con dos fajas y friso liso
+  rect(0, 10.0, 4.0, 10.25, '#d4d1ca', 190, 205);
+  rect(0, 10.25, 4.0, 10.55, '#dad7d0', 205, 205); sombra(0, 4, 10.0, 0.18, 0.3);
+  rect(0, 10.55, 4.0, 11.15, '#d2cfc8', 170, 215);
+  // ático macizo con tablero rehundido y albardilla
+  rect(0, 11.7, 4.0, 13.2, '#cbc8c0', 160, 220);
+  P.tablero(0.5, 3.5, 12.0, 12.85, '#c6c3bb');
+  rect(0, 12.95, 4.0, 13.2, '#d8d5ce', 220, 200);
+  return P.fin();
+}
+
+// ------------------------------------------------------------------ más edificios emblemáticos
+// Arco de medio punto u ojival (punta) en los tres lienzos del pintor de fachadas
+function arcoPintor(P, x0, x1, y0, yR, ext, { punta = false, col, alt, rug }) {
+  const { xc, xa, xr, X, Y, kx, ky } = P;
+  const rad = (x1 - x0) / 2, xm = (x0 + x1) / 2;
+  const camino = (ctx) => {
+    ctx.beginPath();
+    ctx.moveTo(X(x0 - ext), Y(y0)); ctx.lineTo(X(x0 - ext), Y(yR));
+    if (punta) {
+      const h = (rad + ext) * 1.5;
+      ctx.quadraticCurveTo(X(x0 - ext), Y(yR + h * 0.65), X(xm), Y(yR + h));
+      ctx.quadraticCurveTo(X(x1 + ext), Y(yR + h * 0.65), X(x1 + ext), Y(yR));
+    } else {
+      ctx.ellipse(X(xm), Y(yR), (rad + ext) * kx, (rad + ext) * ky, 0, Math.PI, 0);
+    }
+    ctx.lineTo(X(x1 + ext), Y(y0)); ctx.closePath();
+  };
+  if (col) { if (typeof col === 'string') xc.fillStyle = col; else xc.fillStyle = col(xc); camino(xc); xc.fill(); }
+  if (alt != null) { xa.fillStyle = `rgb(${alt},${alt},${alt})`; camino(xa); xa.fill(); }
+  if (rug != null) { xr.fillStyle = `rgb(0,${rug},0)`; camino(xr); xr.fill(); }
+}
+const vidrioArco = (P, yA, yB) => (x) => {
+  const g = x.createLinearGradient(0, P.Y(yB), 0, P.Y(yA));
+  g.addColorStop(0, '#7f909d'); g.addColorStop(0.35, '#3a4652'); g.addColorStop(1, '#1a1f25');
+  return g;
+};
+
+// Basílica de San Francisco (España y Necochea, 1875): neorrománica, revoque color piedra clara, con
+// lesenas, ventanales de medio punto con archivolta, friso de arquillos ciegos y cornisa. Módulo 5 x 15 m.
+export function texSanFrancisco() {
+  const P = pintorFachada(256, 768, 5, 15, 1875);
+  const { rect, sombra, xc } = P;
+  const BASE = '#d9c6a0', CLARO = '#e3d3b2';
+  rect(0, 0, 5, 15, BASE, 150, 215);
+  ruido(xc, P.W, P.H, 2200, ['#cfbb94', '#e0cfac', '#c8b48c', '#d4c19b'], 1, 3, 0.22, P.r);
+  // zócalo almohadillado
+  rect(0, 0, 5, 1.4, '#bba985', 170, 190);
+  for (let y = 0.45; y < 1.4; y += 0.45) { xc.fillStyle = 'rgba(70,58,40,0.4)'; xc.fillRect(0, P.Y(y) - 1, P.W, 2); }
+  rect(0, 1.4, 5, 1.6, CLARO, 220, 200); sombra(0, 5, 1.4, 0.15);
+  // lesenas en los bordes
+  for (const [a, b] of [[0, 0.6], [4.4, 5]]) rect(a, 1.6, b, 12.4, CLARO, 185, 205);
+  // ventanal de medio punto con archivolta escalonada y alféizar
+  const x0 = 1.65, x1 = 3.35, yA = 4.2, yR = 9.6;
+  rect(x0 - 0.3, yA - 0.25, x1 + 0.3, yA, CLARO, 220, 200); sombra(x0 - 0.3, x1 + 0.3, yA - 0.25, 0.15);
+  arcoPintor(P, x0, x1, yA, yR, 0.38, { col: CLARO, alt: 215, rug: 200 });
+  arcoPintor(P, x0, x1, yA, yR, 0.18, { col: '#cdb990', alt: 180, rug: 205 });
+  arcoPintor(P, x0, x1, yA, yR, 0, { col: vidrioArco(P, yA, yR + 0.85), alt: 40, rug: 30 });
+  rect(2.47, yA, 2.53, yR + 0.85, '#2b2a28', 70, 150);
+  for (const y of [6.0, 7.8, yR]) rect(x0, y - 0.03, x1, y + 0.03, '#2b2a28', 70, 150);
+  // friso de arquillos ciegos (lombardos) bajo la cornisa
+  rect(0, 12.4, 5, 13.3, CLARO, 175, 205);
+  for (let x = 0.1; x < 4.95; x += 0.62) {
+    arcoPintor(P, x + 0.06, x + 0.56, 12.5, 12.9, 0, { col: '#c4b089', alt: 120, rug: 210 });
+  }
+  rect(0, 13.3, 5, 13.9, '#e6d7b8', 250, 200); sombra(0, 5, 13.3, 0.35, 0.45);
+  rect(0, 13.9, 5, 15, BASE, 160, 215);
+  return P.fin();
+}
+
+// Iglesia del Sagrado Corazón (Jesuitas, San Martín y Colón): neogótica de inspiración inglesa,
+// piedra gris cálida, ventanales ojivales con parteluz y rosetón chico, contrafuertes (en geometría).
+export function texJesuitas() {
+  const P = pintorFachada(256, 768, 4.5, 15, 1920);
+  const { rect, sombra, xc } = P;
+  const PIEDRA = '#c8bfae', CLARA = '#d6cebf';
+  rect(0, 0, 4.5, 15, PIEDRA, 150, 220);
+  ruido(xc, P.W, P.H, 2600, ['#bdb3a1', '#d1c9b9', '#b5ab99', '#c3baa8'], 1, 3, 0.25, P.r);
+  // sillares
+  for (let y = 1.2, k = 0; y < 13; y += 0.5, k++) {
+    xc.fillStyle = 'rgba(70,64,54,0.25)'; xc.fillRect(0, P.Y(y) - 1, P.W, 1.5);
+    for (let x = (k % 2) * 0.45; x < 4.5; x += 0.9) xc.fillRect(P.X(x), P.Y(y + 0.5), 1.2, 0.5 * P.ky);
+  }
+  rect(0, 0, 4.5, 1.2, '#9e9688', 170, 180);
+  rect(0, 1.2, 4.5, 1.35, CLARA, 220, 200); sombra(0, 4.5, 1.2, 0.12);
+  // ventanal ojival con doble lanceta y óculo
+  const x0 = 1.35, x1 = 3.15, yA = 3.8, yR = 9.4;
+  rect(x0 - 0.25, yA - 0.2, x1 + 0.25, yA, CLARA, 220, 200);
+  arcoPintor(P, x0, x1, yA, yR, 0.22, { punta: true, col: CLARA, alt: 215, rug: 200 });
+  arcoPintor(P, x0, x1, yA, yR, 0, { punta: true, col: vidrioArco(P, yA, yR + 1.4), alt: 40, rug: 30 });
+  const xm = (x0 + x1) / 2;
+  rect(xm - 0.06, yA, xm + 0.06, yR + 0.2, '#b5ab99', 150, 200);
+  for (const [a, b] of [[x0 + 0.05, xm - 0.06], [xm + 0.06, x1 - 0.05]]) {
+    arcoPintor(P, a, b, yR - 0.6, yR - 0.2, 0.0, { punta: true, col: null });
+    rect(a, yR - 0.35, b, yR - 0.25, '#b5ab99', 150, 200);
+  }
+  xc.strokeStyle = '#b5ab99'; xc.lineWidth = 0.08 * P.kx;
+  xc.beginPath(); xc.arc(P.X(xm), P.Y(yR + 0.75), 0.38 * P.kx, 0, Math.PI * 2); xc.stroke();
+  // goterón sobre el arco y cornisa con canecillos
+  rect(0, 12.6, 4.5, 13.1, CLARA, 235, 200); sombra(0, 4.5, 12.6, 0.3, 0.45);
+  for (let x = 0.15; x < 4.4; x += 0.5) rect(x, 12.35, x + 0.18, 12.6, CLARA, 220, 200);
+  rect(0, 13.1, 4.5, 15, PIEDRA, 160, 220);
+  return P.fin();
+}
+
+// Catedral de Loreto: neoclásica, revoque blanco cálido con pilastras, ventanales de medio punto
+// con guardapolvo, entablamento y ático. Módulo 4,5 x 15 m.
+export function texLoreto() {
+  const P = pintorFachada(256, 768, 4.5, 15, 1886);
+  const { rect, sombra, tablero, xc } = P;
+  const BASE = '#e8dfcb', CLARO = '#f1eadb';
+  rect(0, 0, 4.5, 15, BASE, 150, 215);
+  ruido(xc, P.W, P.H, 1800, ['#ddd3be', '#efe7d6', '#d8ceb8'], 1, 3, 0.18, P.r);
+  rect(0, 0, 4.5, 1.1, '#bdb5a5', 170, 180);
+  rect(0, 1.1, 4.5, 1.3, CLARO, 220, 200); sombra(0, 4.5, 1.1, 0.12);
+  for (const [a, b] of [[0, 0.55], [3.95, 4.5]]) { rect(a, 1.3, b, 11.4, CLARO, 185, 205); tablero(a + 0.08, b - 0.08, 2.0, 10.8, '#ece4d3'); }
+  const x0 = 1.45, x1 = 3.05, yA = 4.6, yR = 9.2;
+  tablero(x0, x1, 3.4, 4.3, '#e2d9c5');
+  rect(x0 - 0.25, yA - 0.2, x1 + 0.25, yA, CLARO, 220, 200); sombra(x0 - 0.25, x1 + 0.25, yA - 0.2, 0.15);
+  arcoPintor(P, x0, x1, yA, yR, 0.2, { col: CLARO, alt: 215, rug: 200 });
+  arcoPintor(P, x0, x1, yA, yR, 0, { col: vidrioArco(P, yA, yR + 0.8), alt: 40, rug: 30 });
+  rect(2.22, yA, 2.28, yR + 0.8, '#2b2a28', 70, 150);
+  rect(x0, yR - 0.03, x1, yR + 0.03, '#2b2a28', 70, 150);
+  rect(2.05, yR + 0.7, 2.45, yR + 1.2, CLARO, 235, 200);
+  rect(0, 11.4, 4.5, 11.8, CLARO, 200, 205); sombra(0, 4.5, 11.4, 0.15, 0.25);
+  rect(0, 11.8, 4.5, 12.5, BASE, 170, 215);
+  rect(0, 12.5, 4.5, 13.0, CLARO, 250, 200); sombra(0, 4.5, 12.5, 0.35, 0.5);
+  rect(0, 13.0, 4.5, 15, '#e2d8c3', 160, 215);
+  tablero(0.6, 3.9, 13.3, 14.6, '#ddd3be');
+  return P.fin();
+}
+
+// Pasaje San Martín (1926): ecléctico afrancesado. Planta baja de doble altura con vidrieras en
+// arco, tres pisos con ventanas balconeras y herrería, pilastras y cornisa. Módulo 4 x 17 m;
+// la franja 13,2–17 m es un piso tipo que se repite en la torre de la esquina.
+export function texPasaje() {
+  const P = pintorFachada(256, 1024, 4, 17, 1926);
+  const { rect, sombra, ventana, tablero, xc } = P;
+  const BASE = '#e5d9c0', CLARO = '#efe6d2';
+  rect(0, 0, 4, 17, BASE, 150, 215);
+  ruido(xc, P.W, P.H, 2000, ['#dccfb4', '#ece2cc', '#d6c8ac'], 1, 3, 0.2, P.r);
+  // planta baja: buñas, vidriera en arco rebajado y cartela
+  for (let y = 0.6; y < 5.4; y += 0.6) { xc.fillStyle = 'rgba(80,66,46,0.35)'; xc.fillRect(0, P.Y(y) - 1, P.W, 2); }
+  rect(0, 0, 4, 0.5, '#9d968a', 170, 170);
+  arcoPintor(P, 0.55, 3.45, 0.5, 4.2, 0.2, { col: CLARO, alt: 215, rug: 200 });
+  arcoPintor(P, 0.55, 3.45, 0.5, 4.2, 0, { col: vidrioArco(P, 0.5, 5.65), alt: 40, rug: 30 });
+  rect(0.55, 3.3, 3.45, 3.38, '#3a2c20', 70, 150);
+  rect(1.97, 0.5, 2.03, 5.6, '#3a2c20', 70, 150);
+  rect(1.8, 5.45, 2.2, 5.85, CLARO, 235, 200);
+  rect(0, 5.85, 4, 6.2, CLARO, 235, 200); sombra(0, 4, 5.85, 0.25, 0.4);
+  // pilastras de los pisos
+  for (const [a, b] of [[0, 0.45], [3.55, 4]]) rect(a, 6.2, b, 15.6, CLARO, 185, 205);
+  // pisos 1 a 3 (3,7 m): balconera con dintel ornamentado, la baranda la pone la geometría
+  for (const y0 of [6.2, 9.7, 13.2]) {
+    ventana(1.25, 2.75, y0 + 0.25, y0 + 2.75, { cols: 2, filas: 2, travesano: 0.8, madera: true, piedra: CLARO });
+    rect(1.0, y0 + 2.9, 3.0, y0 + 3.1, CLARO, 235, 200); sombra(1.0, 3.0, y0 + 2.9, 0.15);
+    xc.fillStyle = 'rgba(150,120,80,0.35)';
+    xc.beginPath(); xc.ellipse(P.X(2), P.Y(y0 + 3.25), 0.35 * P.kx, 0.14 * P.ky, 0, 0, Math.PI * 2); xc.fill();
+    tablero(0.6, 1.05, y0 + 0.4, y0 + 2.6, '#e8dcc4'); tablero(2.95, 3.4, y0 + 0.4, y0 + 2.6, '#e8dcc4');
+  }
+  rect(0, 15.6, 4, 16.0, CLARO, 220, 205);
+  rect(0, 16.0, 4, 16.5, '#f2eadb', 250, 200); sombra(0, 4, 16.0, 0.3, 0.45);
+  rect(0, 16.5, 4, 17, BASE, 160, 215);
+  return P.fin();
+}
+
+// Edificio Gómez (1954): cuerpo racionalista blanco con contrafuertes verticales (en geometría),
+// bandas de ventanas con antepechos grises y planta baja vidriada. Módulo 3 x 34 m.
+export function texGomez() {
+  const P = pintorFachada(128, 1024, 3, 34, 1954);
+  const { rect, sombra, xc } = P;
+  const BLANCO = '#e8e5dd';
+  rect(0, 0, 3, 34, BLANCO, 160, 210);
+  ruido(xc, P.W, P.H, 1500, ['#dedbd2', '#efece6', '#d6d2c8'], 1, 2, 0.2, P.r);
+  // planta baja vidriada
+  rect(0.3, 0.3, 2.7, 4.0, '#2c3540', 40, 40);
+  const g = xc.createLinearGradient(0, P.Y(4), 0, P.Y(0.3));
+  g.addColorStop(0, '#73828f'); g.addColorStop(1, '#1d242b'); xc.fillStyle = g; xc.fillRect(P.X(0.3), P.Y(4), P.X(2.7) - P.X(0.3), 3.7 * P.ky);
+  rect(1.47, 0.3, 1.53, 4.0, '#20252a', 70, 150);
+  rect(0, 4.0, 3, 4.6, '#d8d4ca', 230, 200); sombra(0, 3, 4.0, 0.2, 0.4);
+  // once pisos de oficinas
+  const hp = (33.2 - 4.6) / 11;
+  for (let k = 0; k < 11; k++) {
+    const y0 = 4.6 + k * hp;
+    rect(0.45, y0, 2.55, y0 + 0.85, '#bfbab0', 130, 200);
+    const yv = y0 + 0.85, yv1 = y0 + hp - 0.15;
+    const gv = xc.createLinearGradient(0, P.Y(yv1), 0, P.Y(yv));
+    gv.addColorStop(0, '#8395a3'); gv.addColorStop(0.5, '#3b4753'); gv.addColorStop(1, '#232a31');
+    xc.fillStyle = gv; xc.fillRect(P.X(0.45), P.Y(yv1), P.X(2.55) - P.X(0.45), (yv1 - yv) * P.ky);
+    rect(0.45, yv, 0.5, yv1, '#e9e6df', 80, 150); rect(2.5, yv, 2.55, yv1, '#e9e6df', 80, 150);
+    rect(1.47, yv, 1.53, yv1, '#e9e6df', 80, 150);
+    P.xr.fillStyle = 'rgb(0,30,0)'; P.xr.fillRect(P.X(0.5), P.Y(yv1), P.X(2.5) - P.X(0.5), (yv1 - yv) * P.ky);
+    sombra(0.45, 2.55, yv1, 0.12, 0.3);
+  }
+  rect(0, 33.2, 3, 34, '#f0ede6', 240, 200);
+  return P.fin();
+}
+
+// Correo Argentino (San Martín y Colón, 1951): monumental moderno, revestido de mármol gris claro,
+// grandes ventanales verticales de varios pisos y planta baja vidriada. Módulo 4,2 x 21 m.
+export function texCorreo() {
+  const P = pintorFachada(256, 1024, 4.2, 21, 1951);
+  const { rect, sombra, xc } = P;
+  const MARMOL = '#dcd9d1';
+  rect(0, 0, 4.2, 21, MARMOL, 160, 190);
+  ruido(xc, P.W, P.H, 2600, ['#d2cfc6', '#e6e3dc', '#c9c6bd', '#ecebe6'], 1, 4, 0.25, P.r);
+  // vetas del mármol y juntas de placas
+  xc.strokeStyle = 'rgba(150,146,138,0.25)'; xc.lineWidth = 1;
+  for (let k = 0; k < 40; k++) {
+    const x = P.r() * P.W, y = P.r() * P.H;
+    xc.beginPath(); xc.moveTo(x, y); xc.bezierCurveTo(x + 20, y + 10, x - 10, y + 30, x + 15, y + 50); xc.stroke();
+  }
+  for (let y = 1.2; y < 21; y += 1.2) { xc.fillStyle = 'rgba(120,116,108,0.3)'; xc.fillRect(0, P.Y(y), P.W, 1); }
+  rect(0, 0, 4.2, 0.8, '#8e8a84', 170, 120);
+  // planta baja vidriada
+  rect(0.6, 0.8, 3.6, 5.2, '#2a333c', 40, 40);
+  const g = xc.createLinearGradient(0, P.Y(5.2), 0, P.Y(0.8));
+  g.addColorStop(0, '#71808d'); g.addColorStop(1, '#1d242b'); xc.fillStyle = g; xc.fillRect(P.X(0.6), P.Y(5.2), P.X(3.6) - P.X(0.6), 4.4 * P.ky);
+  for (const x of [1.6, 2.6]) rect(x - 0.03, 0.8, x + 0.03, 5.2, '#30343a', 70, 150);
+  rect(0, 5.2, 4.2, 5.8, '#e4e1da', 230, 190); sombra(0, 4.2, 5.2, 0.2, 0.35);
+  // ventanal vertical de cuatro pisos con montantes de bronce oscuro
+  const x0 = 1.0, x1 = 3.2, y0 = 6.6, y1 = 18.6;
+  const gv = xc.createLinearGradient(0, P.Y(y1), 0, P.Y(y0));
+  gv.addColorStop(0, '#8496a4'); gv.addColorStop(0.4, '#3b4855'); gv.addColorStop(1, '#222930');
+  xc.fillStyle = gv; xc.fillRect(P.X(x0), P.Y(y1), P.X(x1) - P.X(x0), (y1 - y0) * P.ky);
+  P.xa.fillStyle = 'rgb(50,50,50)'; P.xa.fillRect(P.X(x0), P.Y(y1), P.X(x1) - P.X(x0), (y1 - y0) * P.ky);
+  P.xr.fillStyle = 'rgb(0,30,0)'; P.xr.fillRect(P.X(x0), P.Y(y1), P.X(x1) - P.X(x0), (y1 - y0) * P.ky);
+  for (let y = y0; y <= y1 + 0.01; y += 3) rect(x0, y - 0.12, x1, y + 0.12, '#4a4036', 90, 120);
+  for (const x of [x0, 2.1, x1]) rect(x - 0.05, y0, x + 0.05, y1, '#4a4036', 90, 120);
+  sombra(x0, x1, y1, 0.3, 0.4);
+  rect(0, 19.6, 4.2, 20.2, '#e8e6e0', 240, 190); sombra(0, 4.2, 19.6, 0.25, 0.4);
+  return P.fin();
 }

@@ -7,6 +7,7 @@ import { FACHADA_COMUN, fachadaFrag } from './fachada.js';
 import * as DET from './detalles.js';
 import { T } from './colision.js';
 import * as EMB from './emblematicos.js';
+import * as HIST from './historicos.js';
 import { Metrotranvia } from './metrotranvia.js';
 
 const CH = 160; // tamaño de chunk (m)
@@ -271,7 +272,6 @@ export class Escenario {
     M.madera = new THREE.MeshStandardMaterial({ color: 0x7a5232, roughness: 0.8 });
     M.edificio = this.materialFachada();
     this.M = M;
-    DET.crearToldos(this);
   }
 
   materialFachada() {
@@ -558,7 +558,6 @@ export class Escenario {
           const w0 = [A[0], hTecho, A[2], 0, hTecho], w1 = [B[0], hTecho, B[2], L, hTecho];
           for (const v of [w0, v2, w1, w0, v3, v2]) push(v[0], v[1], v[2], -nx, 0, ny, v[3], v[4], -2);
         }
-        if (st >= 8 && st < 16) DET.toldosEnMuro(this, p, q, L, nx, ny, seed);
       }
       // techo
       const contorno = pts.map((p) => new THREE.Vector2(p[0], p[1]));
@@ -583,8 +582,8 @@ export class Escenario {
       for (let i = 0; i < l.p.length; i += 2) pts.push([l.p[i], l.p[i + 1]]);
       const seed = Math.floor(r() * 997) + 1;
       // manzana del Park Hyatt: el frente sobre Chile lo arma el hotel; el lote del fondo es patio
-      const clase = EMB.claseLoteManzanaHyatt(pts);
-      if (clase === 'hotel') continue;
+      const clase = EMB.claseLoteEmblematico(pts);
+      if (clase === 'hotel' || clase === 'banco') continue;
       if (l.f === 0 || clase === 'fondo') {
         lote(pts, 3.2, -2, PALETA.interior[(r() * 2) | 0], seed, null);
         continue;
@@ -608,6 +607,7 @@ export class Escenario {
 
     // Edificios emblemáticos frente a la plaza
     EMB.plazaHotel(this);
+    EMB.bancoNacion(this);
     for (const lm of this.mapa.landmarks) {
       const pts = [];
       for (let i = 0; i < lm.p.length; i += 2) pts.push([lm.p[i], lm.p[i + 1]]);
@@ -618,6 +618,8 @@ export class Escenario {
         continue;
       }
       if (lm.k === 'teatro') EMB.teatroIndependencia(this, pts);
+      const hist = { sanfrancisco: HIST.sanFrancisco, jesuitas: HIST.jesuitas, loreto: HIST.loreto, pasaje: HIST.pasajeSanMartin, gomez: HIST.edificioGomez, correo: HIST.correo }[lm.k];
+      if (hist) hist(this, pts);
     }
 
     for (const [c, b] of porChunk) {
@@ -1044,17 +1046,35 @@ export class Escenario {
   }
 
   // ------------------------------------------------------------------ carteles de comercios
+  // Genéricos por rubro en todo el mapa; en la Peatonal Sarmiento, los nombres reales de OSM.
   carteles() {
-    const { textura, uv } = TX.atlasCarteles(this.calidad.detalle >= 2 ? 1 : 0.5);
+    const reales = this.mapa.carteles || [];
+    const escala = [0.5, 0.8, 1][this.calidad.detalle] ?? 0.8;
+    const { textura, uv, colores } = TX.atlasCarteles(escala, reales, this.renderer.capabilities.maxTextureSize);
     textura.anisotropy = 4;
-    const mat = new THREE.MeshStandardMaterial({ map: textura, emissiveMap: textura, emissive: 0xffffff, emissiveIntensity: 0.45, roughness: 0.6 });
-    const usados = [];
+    // la textura es la máscara de la letra: fondo y letra salen de los colores de cada cartel
+    const mat = new THREE.MeshStandardMaterial({ map: textura, roughness: 0.6 });
+    mat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec3 aFondo;\nattribute vec3 aLetra;\nvarying vec3 vFondo;\nvarying vec3 vLetra;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFondo = aFondo;\nvLetra = aLetra;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vFondo;\nvarying vec3 vLetra;')
+        .replace('#include <map_fragment>', 'diffuseColor.rgb = mix(vFondo, vLetra, texture2D(map, vMapUv).r);')
+        .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * 0.45;');
+    };
+    mat.customProgramCacheKey = () => 'cartelMascara';
+    const colorDe = new Map();
+    const lin = (hex) => {
+      let c = colorDe.get(hex);
+      if (!c) { c = new THREE.Color(hex); colorDe.set(hex, c); }
+      return c;
+    };
     this.puntosLibros = [];
     const m2 = this.m2;
     const tmp = [];
-    for (const [cat, x, y] of this.mapa.shops) {
-      if (!uv[cat]) continue;
-      // pared más cercana que da a la vereda
+    // pared más cercana que da a la vereda
+    const pared = (x, y) => {
       const ids = m2.hParedes.consultar(x, y, 22, m2.marcaP, tmp);
       let mejor = null, dmin = 22;
       for (const i of ids) {
@@ -1072,29 +1092,60 @@ export class Escenario {
         const t1 = m2.tipo(qx + nx * 1.5, qy + ny * 1.5);
         const t2 = m2.tipo(qx - nx * 1.5, qy - ny * 1.5);
         if (t1 !== T.VEREDA && t2 === T.VEREDA) { nx = -nx; ny = -ny; } else if (t1 !== T.VEREDA) continue;
-        dmin = d; mejor = { qx, qy, nx, ny, ux: dx / L, uy: dy / L };
+        dmin = d; mejor = { qx, qy, nx, ny, ux: dx / L, uy: dy / L, ax, ay, L, t };
       }
-      if (!mejor) continue;
-      if (usados.some(([ux, uy]) => Math.hypot(ux - mejor.qx, uy - mejor.qy) < 4.5)) continue;
-      usados.push([mejor.qx, mejor.qy]);
-      const [u0, v0, du, dv] = uv[cat];
-      const g = new THREE.PlaneGeometry(2.7, 0.66);
+      if (mejor && (EMB.dentroBancoNacion(mejor.qx - mejor.nx, mejor.qy - mejor.ny) || HIST.dentroSinCarteles(mejor.qx - mejor.nx, mejor.qy - mejor.ny))) return null;
+      return mejor;
+    };
+    const puestos = [];
+    const libre = (x, y, w) => !puestos.some((p) => Math.hypot(p.x - x, p.y - y) < (p.w + w) / 2 + 0.35);
+    const colgar = (q, clave, w, h, y) => {
+      const g = new THREE.PlaneGeometry(w, h);
       const at = g.attributes.uv;
+      const [u0, v0, du, dv] = uv[clave];
       for (let i = 0; i < at.count; i++) at.setXY(i, u0 + at.getX(i) * du, v0 + at.getY(i) * dv);
+      const [cf, cl] = colores[clave].map(lin);
+      const n = at.count, af = new Float32Array(n * 3), al = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { af.set([cf.r, cf.g, cf.b], i * 3); al.set([cl.r, cl.g, cl.b], i * 3); }
+      g.setAttribute('aFondo', new THREE.BufferAttribute(af, 3));
+      g.setAttribute('aLetra', new THREE.BufferAttribute(al, 3));
       // orientar: normal del plano (0,0,1) -> (nx, 0, -ny)
-      g.rotateY(Math.atan2(mejor.nx, -mejor.ny));
-      const px = mejor.qx + mejor.nx * 0.14, py = mejor.qy + mejor.ny * 0.14;
-      g.translate(px, 3.55, -py);
+      const rot = Math.atan2(q.nx, -q.ny);
+      g.rotateY(rot);
+      const px = q.qx + q.nx * 0.14, py = q.qy + q.ny * 0.14;
+      g.translate(px, y, -py);
       this.agregar('cartel', g, px, py);
-      // marco
-      const caja = new THREE.BoxGeometry(2.85, 0.8, 0.12);
-      caja.rotateY(Math.atan2(mejor.nx, -mejor.ny));
-      caja.translate(mejor.qx + mejor.nx * 0.07, 3.55, -(mejor.qy + mejor.ny * 0.07));
+      const caja = new THREE.BoxGeometry(w + 0.15, h + 0.14, 0.12);
+      caja.rotateY(rot);
+      caja.translate(q.qx + q.nx * 0.07, y, -(q.qy + q.ny * 0.07));
       caja.deleteAttribute('uv');
       this.agregar('metalOscuro', caja, px, py);
-      if (cat === 'libreria' || cat === 'kiosco') {
-        this.puntosLibros.push({ x: mejor.qx + mejor.nx * 1.9, y: mejor.qy + mejor.ny * 1.9, cat });
+      puestos.push({ x: q.qx, y: q.qy, w });
+    };
+    const libros = (q, cat) => {
+      if (cat === 'libreria' || cat === 'kiosco') this.puntosLibros.push({ x: q.qx + q.nx * 1.9, y: q.qy + q.ny * 1.9, cat });
+    };
+    // carteles reales: ancho según el nombre; si se pisa con el vecino, se corre por la misma pared
+    reales.forEach((r, k) => {
+      const q = pared(r.x, r.y);
+      if (!q) return;
+      const w = Math.min(3.3, Math.max(2.0, 1.3 + r.n.length * 0.12)), h = w / 4;
+      for (const dd of [0, 1, -1, 2, -2, 3, -3, 4, -4]) {
+        const t = q.t + dd / q.L;
+        if (t * q.L < w / 2 + 0.2 || (1 - t) * q.L < w / 2 + 0.2) continue;
+        const c = { ...q, qx: q.ax + q.ux * q.L * t, qy: q.ay + q.uy * q.L * t };
+        if (!libre(c.qx, c.qy, w)) continue;
+        colgar(c, 'r' + k, w, h, 3.35);
+        libros(c, r.c);
+        break;
       }
+    });
+    for (const [cat, x, y] of this.mapa.shops) {
+      if (!uv[cat]) continue;
+      const q = pared(x, y);
+      if (!q || !libre(q.qx, q.qy, 2.6)) continue;
+      colgar(q, cat, 2.6, 0.65, 3.35);
+      libros(q, cat);
     }
     this.M.cartel = mat;
     this.M.metalOscuro = new THREE.MeshStandardMaterial({ color: 0x222428, roughness: 0.5, metalness: 0.6 });
@@ -1578,8 +1629,8 @@ export class Escenario {
     const mapaMat = {
       vereda: [this.M.vereda, false, true], plaza: [this.M.plaza, false, true], cordon: [this.M.cordon, false, true],
       pasto: [this.M.pasto, false, true], canal: [this.M.canal, false, true], agua: [this.M.agua, false, true],
-      linea: [this.M.linea, false, true], lineaA: [this.M.lineaAmarilla, false, true], cartel: [this.M.cartel, false, false],
-      metalOscuro: [this.M.metalOscuro, true, true], calle: [this.M.calle, false, false], toldo: [this.M.toldo, true, true], podo: [this.M.podo, false, true],
+      linea: [this.M.linea, false, true], lineaA: [this.M.lineaAmarilla, false, true], cartel: [this.M.cartel, false, false, ['aFondo', 'aLetra']],
+      metalOscuro: [this.M.metalOscuro, true, true], calle: [this.M.calle, false, false], podo: [this.M.podo, false, true],
       peatonal: [this.M.peatonal, false, true], riel: [this.M.riel, false, true],
     };
     for (const c of this.chunks.values()) {
@@ -1589,7 +1640,7 @@ export class Escenario {
         const limpias = geos.map((g) => {
           const ng = g.index ? g.toNonIndexed() : g;
           if (!ng.attributes.uv) ng.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(ng.attributes.position.count * 2), 2));
-          for (const k of Object.keys(ng.attributes)) if (!['position', 'normal', 'uv'].includes(k)) ng.deleteAttribute(k);
+          for (const k of Object.keys(ng.attributes)) if (!['position', 'normal', 'uv', ...(def[3] || [])].includes(k)) ng.deleteAttribute(k);
           if (!ng.attributes.normal) ng.computeVertexNormals();
           ng.clearGroups();
           return ng;

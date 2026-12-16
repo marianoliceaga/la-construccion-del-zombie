@@ -151,13 +151,21 @@ def poly_json(p):
 
 
 # ---------------------------------------------------------------- emblemáticos
-LAND = {'160979123': 'teatro', '161862221': 'legislatura'}
+LAND = {'160979123': 'teatro', '161862221': 'legislatura', '1297761348': 'sanfrancisco', '160945401': 'jesuitas',
+        '160945403': 'correo', '169108599': 'pasaje', '1488472983': 'gomez', '222644513': 'loreto'}
+# atrio de los Jesuitas hacia San Martín: dirección y largo
+ATRIOS = {'160945401': (0.9767, -0.2158, 28)}
 landmarks = []
 land_polys = []
 for wid, t, refs in WAYS:
     if wid in LAND and len(refs) > 3:
         landmarks.append({'k': LAND[wid], 'p': ring([NODES[r] for r in refs])})
         land_polys.append(Polygon([NODES[r] for r in refs]).buffer(1.5))
+        if wid in ATRIOS:
+            # atrio delante de la fachada: se despejan los lotes hasta la calle
+            dx, dy, d = ATRIOS[wid]
+            pg = Polygon([NODES[r] for r in refs])
+            land_polys.append(unary_union([pg, affinity.translate(pg, dx * d, dy * d)]).convex_hull)
 LAND_U = unary_union(land_polys) if land_polys else None
 
 # ---------------------------------------------------------------- manzanas
