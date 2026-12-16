@@ -1436,3 +1436,71 @@ export function texTorreBuci() {
   for (const k of ['color', 'alto', 'rug']) t[k].wrapT = THREE.RepeatWrapping;
   return t;
 }
+
+// ------------------------------------------------------------------ plazas
+// Azulejo sevillano (Plaza España): módulo de 4×2 azulejos de 15 cm con estrella, cenefa amarilla y fondo blanco esmaltado.
+let _azulejo = null;
+export function texAzulejoSevillano() {
+  if (_azulejo) return _azulejo;
+  const S = 64, [c, x] = lienzo(S * 4, S * 2);
+  const r = rng(41);
+  for (let j = 0; j < 2; j++) for (let i = 0; i < 4; i++) {
+    const ox = i * S, oy = j * S;
+    x.fillStyle = (i + j) % 2 ? '#f4eedc' : '#e8b62c'; x.fillRect(ox, oy, S, S);
+    // estrella de ocho puntas azul cobalto con centro amarillo
+    x.save(); x.translate(ox + S / 2, oy + S / 2);
+    x.fillStyle = '#183f95';
+    for (const a of [0, Math.PI / 4]) { x.save(); x.rotate(a); x.fillRect(-S * 0.27, -S * 0.27, S * 0.54, S * 0.54); x.restore(); }
+    x.fillStyle = (i + j) % 2 ? '#e8b62c' : '#f4eedc'; x.beginPath(); x.arc(0, 0, S * 0.17, 0, 6.29); x.fill();
+    x.fillStyle = '#c8541f'; x.beginPath(); x.arc(0, 0, S * 0.07, 0, 6.29); x.fill();
+    x.restore();
+    // cuartos de flor en las esquinas (al juntarse forman otra flor)
+    x.fillStyle = '#2f8a4a';
+    for (const [qx, qy] of [[0, 0], [S, 0], [0, S], [S, S]]) { x.beginPath(); x.arc(ox + qx, oy + qy, S * 0.16, 0, 6.29); x.fill(); }
+    x.fillStyle = '#e9b430';
+    for (const [qx, qy] of [[0, 0], [S, 0], [0, S], [S, S]]) { x.beginPath(); x.arc(ox + qx, oy + qy, S * 0.07, 0, 6.29); x.fill(); }
+    // junta
+    x.strokeStyle = 'rgba(120,110,95,0.7)'; x.lineWidth = 2; x.strokeRect(ox + 1, oy + 1, S - 2, S - 2);
+  }
+  _azulejo = tex(c);
+  return _azulejo;
+}
+
+// Venecitas de la fuente de Plaza Chile: franjas azul, blanca y roja (los colores de la bandera chilena).
+let _venecitas = null;
+export function texVenecitasChile() {
+  if (_venecitas) return _venecitas;
+  const W = 256, H = 64, [c, x] = lienzo(W, H);
+  const r = rng(53), t = 8;
+  for (let j = 0; j < H / t; j++) for (let i = 0; i < W / t; i++) {
+    const banda = j < 3 ? ['#1d3f9a', '#2450b0', '#17357f'] : j < 5 ? ['#f4f3ee', '#e6e6e0', '#fbfbf7'] : ['#c8202b', '#b2161f', '#d83a3a'];
+    x.fillStyle = banda[(r() * 3) | 0]; x.fillRect(i * t + 0.6, j * t + 0.6, t - 1.2, t - 1.2);
+  }
+  // estrella blanca cada tanto sobre lo azul
+  x.fillStyle = '#ffffff';
+  for (let k = 0; k < 4; k++) {
+    const cx = 32 + k * 64, cy = 12;
+    x.beginPath();
+    for (let p = 0; p < 10; p++) { const a = -Math.PI / 2 + (p * Math.PI) / 5, rr = p % 2 ? 4 : 10; p ? x.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr) : x.moveTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); }
+    x.fill();
+  }
+  _venecitas = tex(c);
+  return _venecitas;
+}
+
+// Hoja de palmera (fénix): raquis central con folíolos en V, transparente alrededor.
+export function texFronda() {
+  const W = 64, H = 256, [c, x] = lienzo(W, H);
+  const r = rng(23);
+  x.clearRect(0, 0, W, H);
+  for (let y = 6; y < H - 4; y += 3) {
+    const t = y / H, L = (W / 2 - 3) * Math.sin(Math.min(1, t * 1.15) * Math.PI) ** 0.6;
+    const g = 70 + r() * 40;
+    x.strokeStyle = `rgb(${(g * 0.55) | 0},${(g + 25) | 0},${(g * 0.35) | 0})`;
+    x.lineWidth = 2;
+    for (const s of [-1, 1]) { x.beginPath(); x.moveTo(W / 2, y); x.lineTo(W / 2 + s * L, y + L * 0.55); x.stroke(); }
+  }
+  x.strokeStyle = '#6d6a3a'; x.lineWidth = 3; x.beginPath(); x.moveTo(W / 2, 0); x.lineTo(W / 2, H); x.stroke();
+  const t = tex(c, { repeat: false });
+  return t;
+}

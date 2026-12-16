@@ -118,6 +118,20 @@ for wid, t, refs in WAYS:
             water.append(p)
 
 
+# Senderos peatonales (para el trazado de las plazas que en OSM no tienen el césped dibujado)
+FOOT = []
+for wid, t, refs in WAYS:
+    if t.get('highway') in ('footway', 'path') and t.get('area') != 'yes' and len(refs) > 1:
+        FOOT.append(LineString([NODES[r] for r in refs]))
+# Puntos que el césped deja libres (monumentos, juegos, bebederos)
+HUECOS = []
+for nid, t in NODE_TAGS.items():
+    if t.get('tourism') == 'artwork' or t.get('historic') in ('memorial', 'monument'):
+        HUECOS.append(Point(NODES[nid]).buffer(4.0))
+    elif t.get('leisure') == 'playground':
+        HUECOS.append(Point(NODES[nid]).buffer(7.0))
+
+
 def rnd(v):
     return round(v, 1)
 
@@ -286,7 +300,15 @@ for f in faces:
             inner_p = curb.buffer(-(ACEQ_LIP + ACEQ_W + 2.2), join_style=2)
             if not inner_p.is_empty:
                 g_in = sum(g.intersection(inner_p).area for g in grass if g.intersects(inner_p))
-                if g_in < 0.15 * inner_p.area:
+                fws = [f for f in FOOT if f.intersects(inner_p)]
+                if g_in < 0.15 * inner_p.area and len(fws) >= 5:
+                    # trazado real: el césped es lo que dejan los senderos de OSM, las fuentes y los monumentos
+                    libre = unary_union([f.buffer(1.7, cap_style=2) for f in fws] + [w.buffer(2.5) for w in water]
+                                        + [h for h in HUECOS if h.intersects(inner_p)])
+                    for gp in polys_of(inner_p.difference(libre)):
+                        if gp.area > 20:
+                            grass.append(gp)
+                elif g_in < 0.15 * inner_p.area:
                     c = inner_p.centroid
                     R = 400
                     paths = unary_union([
@@ -385,6 +407,94 @@ for f in faces:
 
 print('manzanas', len(blocks), 'plazas', len(plazas), 'islas', len(islands), 'lotes', len(lots), 'acequias', len(aceq), 'arboles', len(trees))
 
+# ---------------------------------------------------------------- plazas emblemáticas
+# Las cinco plazas fundacionales con su aspecto actual: monumentos, fuentes, árboles de OSM (las palmeras
+# canarias de la plaza Chile), bancos, faroles y juegos.
+PLAZAS = {'Plaza Independencia': 'independencia', 'Plaza San Martín': 'sanmartin', 'Plaza Chile': 'chile',
+          'Plaza Italia': 'italia', 'Plaza España': 'espana'}
+PALMAS = {'chile': 0.35, 'independencia': 0.06, 'espana': 0.05}  # proporción de palmeras entre los árboles
+park_k = [(pp, PLAZAS[pn]) for pp, pn in parks if pn in PLAZAS]
+
+
+def plaza_de(x, y, margen=2.0):
+    pt = Point(x, y)
+    for pp, k in park_k:
+        if pp.buffer(margen).contains(pt):
+            return k
+    return None
+
+
+plaza_det = {'monumentos': [], 'fuentes': [], 'faroles': [], 'juegos': [], 'gradas': []}
+MONUS = {'1896973748': 'sanmartin', '1748621359': 'amistad', '1752496627': 'loba', '1809930000': 'friso'}
+for nid, t in NODE_TAGS.items():
+    x, y = NODES[nid]
+    k = plaza_de(x, y)
+    if not k:
+        continue
+    if nid in MONUS:
+        plaza_det['monumentos'].append({'k': MONUS[nid], 'x': rnd(x), 'y': rnd(y)})
+    elif t.get('tourism') == 'artwork' and t.get('artwork_type') == 'statue':
+        plaza_det['monumentos'].append({'k': 'busto', 'x': rnd(x), 'y': rnd(y)})
+    elif t.get('leisure') == 'playground':
+        plaza_det['juegos'].append([rnd(x), rnd(y)])
+    elif t.get('highway') == 'street_lamp':
+        plaza_det['faroles'].append([rnd(x), rnd(y), k])
+for wid, t, refs in WAYS:
+    if len(refs) < 4:
+        continue
+    pg = Polygon([NODES[r] for r in refs])
+    if not pg.is_valid:
+        continue
+    k = plaza_de(pg.centroid.x, pg.centroid.y)
+    if not k:
+        continue
+    if t.get('historic') == 'memorial':
+        plaza_det['monumentos'].append({'k': 'hermandad', 'p': ring(pg.exterior.coords)})
+    elif t.get('natural') == 'water':
+        c = pg.centroid
+        estilo = {'espana': 'azulejo', 'chile': 'mosaico', 'italia': 'dante'}.get(k, 'bandera' if t.get('name') == 'Fuente de la Bandera' else 'simple')
+        plaza_det['fuentes'].append({'k': estilo, 'x': rnd(c.x), 'y': rnd(c.y), 'o': ring(pg.exterior.coords)})
+    elif t.get('amenity') == 'theatre' or t.get('building') == 'grandstand':
+        plaza_det['gradas'].append(ring(pg.exterior.coords))
+    elif t.get('leisure') == 'playground':
+        plaza_det['juegos'].append([rnd(pg.centroid.x), rnd(pg.centroid.y)])
+# faroles a lo largo de los senderos de las plazas que no los tienen en OSM
+con_faroles = {f[2] for f in plaza_det['faroles']}
+for pp, k in park_k:
+    if k in con_faroles:
+        continue
+    inner = pp.buffer(-4)
+    lado = 1
+    for f in FOOT:
+        if not f.intersects(inner):
+            continue
+        seg = f.intersection(inner)
+        for ls in (seg.geoms if hasattr(seg, 'geoms') else [seg]):
+            if not isinstance(ls, LineString) or ls.length < 8:
+                continue
+            d = 5.0
+            while d < ls.length - 3:
+                p0, p1 = ls.interpolate(d), ls.interpolate(min(ls.length, d + 0.5))
+                L = math.hypot(p1.x - p0.x, p1.y - p0.y) or 1
+                nx, ny = -(p1.y - p0.y) / L * lado, (p1.x - p0.x) / L * lado
+                px, py = p0.x + nx * 2.1, p0.y + ny * 2.1
+                cerca = any(f2[2] == k and abs(f2[0] - px) < 9 and math.hypot(f2[0] - px, f2[1] - py) < 9 for f2 in plaza_det['faroles'])
+                if math.hypot(px, py) > 14 and not cerca:
+                    plaza_det['faroles'].append([rnd(px), rnd(py), k])
+                lado = -lado
+                d += 22.0
+# árboles de OSM dentro de las plazas (con su especie: las palmeras se dibujan aparte)
+osm_trees = []
+for nid, t in NODE_TAGS.items():
+    if t.get('natural') == 'tree':
+        x, y = NODES[nid]
+        if plaza_de(x, y):
+            if any(w.buffer(1.0).contains(Point(x, y)) for w in water):
+                continue  # mapeados dentro del agua de una fuente
+            palma = t.get('leaf_type') == 'palm' or t.get('genus') in ('Phoenix', 'Washingtonia')
+            osm_trees.append([rnd(x), rnd(y), round(random.uniform(1.0, 1.3), 2)] + ([3] if palma else []))
+trees += osm_trees
+
 # Árboles en plazas
 grass_out = []
 for g in grass:
@@ -392,6 +502,7 @@ for g in grass:
         grass_out.append(poly_json(g))
         # árboles dentro del césped
         minx, miny, maxx, maxy = g.bounds
+        kp = plaza_de(g.centroid.x, g.centroid.y, 5)
         cnt = int(g.area / 140)
         tries = 0
         placed = 0
@@ -399,7 +510,14 @@ for g in grass:
             tries += 1
             px, py = random.uniform(minx, maxx), random.uniform(miny, maxy)
             if g.buffer(-2).contains(Point(px, py)) and math.hypot(px, py) > 26:
-                trees.append([rnd(px), rnd(py), round(random.uniform(0.9, 1.5), 2)])
+                if any(math.hypot(px - o[0], py - o[1]) < 5 for o in osm_trees):
+                    continue
+                if any(w.buffer(2.0).contains(Point(px, py)) for w in water):
+                    continue  # el césped de OSM a veces pasa por debajo de las fuentes
+                tr = [rnd(px), rnd(py), round(random.uniform(0.9, 1.5), 2)]
+                if kp and random.random() < PALMAS.get(kp, 0):
+                    tr.append(3)
+                trees.append(tr)
                 placed += 1
 
 # ---------------------------------------------------------------- bancos y canteros
@@ -427,6 +545,27 @@ for g in grass:
             if math.hypot(px, py) > 14:
                 bancos.append([rnd(px), rnd(py), round(math.atan2(uy, ux), 3), 0])
             k += random.uniform(11, 17)
+# bancos de OSM en las plazas, mirando al sendero (el respaldo hacia el césped más cercano)
+for nid, t in NODE_TAGS.items():
+    if t.get('amenity') != 'bench':
+        continue
+    x, y = NODES[nid]
+    if not plaza_de(x, y) or any(math.hypot(x - b[0], y - b[1]) < 4 for b in bancos):
+        continue
+    pt = Point(x, y)
+    cerca = min((g for g in grass if g.distance(pt) < 12), key=lambda g: g.distance(pt), default=None)
+    ang = 0.0
+    if cerca is not None:
+        from shapely.ops import nearest_points
+        q = nearest_points(cerca.exterior, pt)[0]
+        dx, dy = q.x - x, q.y - y
+        if math.hypot(dx, dy) > 0.01:
+            ang = math.atan2(-dx, dy)
+    bancos.append([rnd(x), rnd(y), round(ang, 3), 0])
+# en la plaza España los bancos son de mampostería revestida en azulejos sevillanos
+for b in bancos:
+    if b[3] == 0 and plaza_de(b[0], b[1]) == 'espana':
+        b[3] = 3
 for ls, width, hw, nm, refs in streets:
     if hw != 'pedestrian':
         continue
@@ -532,7 +671,7 @@ out = {
     'streets': street_out, 'blocks': blocks, 'plazas': plazas,
     'islands': [poly_json(p) for p in islands if p.intersects(WORLD)],
     'aceq': aceq, 'trees': trees, 'lots': lots, 'grass': grass_out,
-    'water': [poly_json(p) for p in water], 'bancos': bancos, 'inters': inter_out, 'shops': shops,
+    'water': [poly_json(p) for p in water], 'bancos': bancos, 'plazaDet': plaza_det, 'inters': inter_out, 'shops': shops,
     'landmarks': landmarks, 'asphalt': [poly_json(p) for p in polys_of(asphalt) if p.area > 2],
     'ped': [poly_json(p) for p in polys_of(ped_area) if p.area > 2],
 }

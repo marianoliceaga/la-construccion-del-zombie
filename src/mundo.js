@@ -9,6 +9,7 @@ import { T } from './colision.js';
 import * as EMB from './emblematicos.js';
 import * as HIST from './historicos.js';
 import { Metrotranvia } from './metrotranvia.js';
+import { plazas } from './plazas.js';
 
 const CH = 160; // tamaño de chunk (m)
 const PI = Math.PI;
@@ -182,6 +183,7 @@ export class Escenario {
     this.carteles();
     this.nombresDeCalles();
     this.bancos();
+    plazas(this);
     this.vallas();
     DET.autos(this);
     DET.podotactiles(this);
@@ -223,8 +225,13 @@ export class Escenario {
       return mat;
     };
     M.asfalto = pbr(PBR.asfalto(N), 8, { normalScale: new THREE.Vector2(0.22, 0.22) }, { escala: 0.018, fuerza: 0.2, tinte: [0.9, 0.9, 0.94] });
-    M.vereda = pbr(PBR.granitico(N), 2, { normalScale: new THREE.Vector2(0.8, 0.8) }, { escala: 0.03, fuerza: 0.12, tinte: [0.96, 0.93, 0.9] });
-    M.plaza = pbr(PBR.adoquinPlaza(N), 2.4, {}, { escala: 0.02, fuerza: 0.2, tinte: [1.0, 0.92, 0.86] });
+    const tVe = PBR.granitico(N);
+    M.vereda = pbr(tVe, 2, { normalScale: new THREE.Vector2(0.8, 0.8) }, { escala: 0.03, fuerza: 0.12, tinte: [0.96, 0.93, 0.9] });
+    const tPl = PBR.adoquinPlaza(N);
+    M.plaza = pbr(tPl, 2.4, {}, { escala: 0.02, fuerza: 0.2, tinte: [1.0, 0.92, 0.86] });
+    // Plaza España: solados rojos; Plaza San Martín renovada: granito gris claro a nivel de vereda
+    M.plazaRoja = pbr(tPl, 2.4, { color: 0xd98a72 }, { escala: 0.02, fuerza: 0.18, tinte: [1.0, 0.9, 0.88] });
+    M.plazaGris = pbr(tVe, 2, { color: 0xd8d6d2, normalScale: new THREE.Vector2(0.6, 0.6) }, { escala: 0.025, fuerza: 0.12, tinte: [0.97, 0.97, 1.0] });
     M.peatonal = pbr(PBR.peatonal(N), 2.4, {}, { escala: 0.03, fuerza: 0.15, tinte: [0.95, 0.95, 1.0] });
     const tC = PBR.hormigon(512, { seed: 17, tono: '#aaa49b', humedad: 0.5 });
     M.cordon = pbr(tC, 1.2, {}, { escala: 0.05, fuerza: 0.2, tinte: [0.9, 0.88, 0.85] });
@@ -450,12 +457,13 @@ export class Escenario {
       if (lados) this.agregar('cordon', lados, cx, cy);
     };
     for (const b of this.mapa.blocks) for (const s of b.side) add(s, 'vereda');
-    for (const p of this.mapa.plazas) for (const s of p.side) add(s, 'plaza');
+    const solado = { 'Plaza España': 'plazaRoja', 'Plaza San Martín': 'plazaGris' };
+    for (const p of this.mapa.plazas) for (const s of p.side) add(s, solado[p.name] || 'plaza');
     for (const s of this.mapa.islands) add(s, 'plaza');
     for (const g of this.mapa.grass) add(g, 'pasto', 0.2, 0.3);
     // agua de fuentes
     for (const w of this.mapa.water) {
-      const g = aMundo(new THREE.ShapeGeometry(forma(w)), 0.12);
+      const g = aMundo(new THREE.ShapeGeometry(forma(w)), 0.34); // sobre el solado de las plazas (0.2)
       const [cx, cy] = centro(w.o);
       this.agregar('agua', g, cx, cy);
       // borde
@@ -937,6 +945,7 @@ export class Escenario {
     };
     const porChunk = new Map();
     for (const t of this.mapa.trees) {
+      if (t[3] === 3) continue; // palmeras: las arma plazas.js
       const c = this.chunk(t[0], t[1]);
       let a = porChunk.get(c);
       if (!a) { a = [[], [], []]; porChunk.set(c, a); }
@@ -1224,6 +1233,7 @@ export class Escenario {
     for (const [x, y, ang, tipo] of this.mapa.bancos) {
       const suelo = this.m2.tipo(x, y) === T.ASFALTO ? 0.03 : 0.2;
       const it = [x, y, ang, suelo];
+      if (tipo === 3) continue; // bancos de azulejos de Plaza España: plazas.js
       (tipo === 0 ? b0 : tipo === 1 ? b1 : b2).push(it);
     }
     const tMos = TX.texDeCanvas(TX.lienzoMosaico()); tMos.repeat.set(1, 1);
@@ -1629,7 +1639,7 @@ export class Escenario {
   // ------------------------------------------------------------------ armado final
   armarChunks() {
     const mapaMat = {
-      vereda: [this.M.vereda, false, true], plaza: [this.M.plaza, false, true], cordon: [this.M.cordon, false, true],
+      vereda: [this.M.vereda, false, true], plaza: [this.M.plaza, false, true], plazaRoja: [this.M.plazaRoja, false, true], plazaGris: [this.M.plazaGris, false, true], cordon: [this.M.cordon, false, true],
       pasto: [this.M.pasto, false, true], canal: [this.M.canal, false, true], agua: [this.M.agua, false, true],
       linea: [this.M.linea, false, true], lineaA: [this.M.lineaAmarilla, false, true], cartel: [this.M.cartel, false, false, ['aFondo', 'aLetra']],
       metalOscuro: [this.M.metalOscuro, true, true], calle: [this.M.calle, false, false], podo: [this.M.podo, false, true],
