@@ -4,9 +4,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
   <title>La Construcción del Zombie</title>
-  <meta name="description" content="Huí por el microcentro de Mendoza hasta el escudo de la Plaza Independencia. Un juego de parodia en 3D." />
+  <meta name="description" content="Huí por el microcentro de Mendoza, tocá sus edificios emblemáticos y llegá al escudo de la Plaza Independencia. Un juego de parodia en 3D." />
   <meta property="og:title" content="La Construcción del Zombie" />
-  <meta property="og:description" content="Huí por el microcentro de Mendoza hasta el escudo de la Plaza Independencia." />
+  <meta property="og:description" content="Huí por el microcentro de Mendoza, tocá sus edificios emblemáticos y llegá al escudo de la Plaza Independencia." />
   <meta property="og:type" content="website" />
   <meta name="theme-color" content="#2a1420" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -23,6 +23,7 @@
     <div class="hud-centro">
       <div id="h-calle" class="calle"></div>
       <div class="rumbo"><span id="h-flecha" class="flecha">▲</span><span id="h-dist">—</span></div>
+      <div class="meta"><span id="h-meta"></span><b id="h-edif"></b></div>
     </div>
     <div class="hud-der">
       <div class="dato"><span class="etq">Tiempo</span><b id="h-tiempo">0:00</b></div>
@@ -53,7 +54,7 @@
 
     <div id="p-menu" class="panel centro" hidden>
       <h1 class="titulo">La Construcción<br />del <em>Zombie</em></h1>
-      <p class="bajada">Estás en el microcentro de Mendoza. Te persiguen hordas de hombres de traje.<br />Llegá al escudo de la Plaza Independencia. Defendete a libro limpio.</p>
+      <p class="bajada">Estás en el microcentro de Mendoza. Te persiguen hordas de hombres de traje.<br />Tocá los edificios emblemáticos y llegá al escudo de la Plaza Independencia. Defendete a libro limpio.</p>
       <div class="botones">
         <button class="btn primario" data-ir="dificultad">Jugar</button>
         <button class="btn" data-ir="ranking">Ranking</button>
@@ -88,7 +89,7 @@
       <div class="ayuda">
         <div>
           <h3>Objetivo</h3>
-          <p>Arrancás en una esquina del microcentro, a 5-7 cuadras de la plaza. Llegá al <b>escudo de Mendoza</b> de la Plaza Independencia (la flecha de arriba y el minimapa te guían).</p>
+          <p>Arrancás en una esquina del microcentro. Corré y <b>tocá los 18 edificios emblemáticos</b> (los de la columna de luz), en el orden que quieras: acercate hasta rozar su pared. Cuando los tengas todos, llegá al <b>escudo de Mendoza</b> de la Plaza Independencia. La flecha de arriba te lleva al más cercano, el minimapa los marca y cada uno que tocás te devuelve algo de energía.</p>
           <h3>Perseguidores</h3>
           <p>Si te agarran, te bajan la <b>energía</b>. Tirales el libro <i>La construcción del milagro</i> y se vuelven zombies inofensivos que deambulan leyendo. Los libros se acaban: recargá en las <b>pilas de libros</b> de kioscos y librerías.</p>
           <h3>Acequias</h3>

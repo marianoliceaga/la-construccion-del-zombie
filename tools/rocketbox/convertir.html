@@ -205,11 +205,11 @@ const CLIPS = {
   rengo: 'anim/m_walk_bruised.fbx',
 };
 
-async function convertirAnimaciones() {
+async function convertirAnimaciones(lista = CLIPS) {
   let portador = null;
   const clips = [];
   const vel = {};
-  for (const [nombre, url] of Object.entries(CLIPS)) {
+  for (const [nombre, url] of Object.entries(lista)) {
     let a;
     try { a = await cargar(FUENTE + url); } catch (e) { log('  falta', url); continue; }
     if (!portador) portador = a;
@@ -264,9 +264,10 @@ window.convertir = async (nombre, S) => {
   log('  GLB', (glb.byteLength / 1024).toFixed(0), 'KB');
   return { log: out.join('\n'), datos: b64(glb) };
 };
-window.animaciones = async () => {
+// animaciones(): las de los personajes; animaciones({ caminarF: 'anim/f_walk_neutral_01.fbx' }): otro juego de clips
+window.animaciones = async (lista) => {
   out.length = 0;
-  const { glb, vel, alturaRaiz } = await convertirAnimaciones();
+  const { glb, vel, alturaRaiz } = await convertirAnimaciones(lista);
   log('  GLB', (glb.byteLength / 1024).toFixed(0), 'KB');
   return { log: out.join('\n'), datos: b64(glb), vel, alturaRaiz };
 };

@@ -122,6 +122,10 @@ kbd { display: inline-block; font: 700 12px 'Inter', sans-serif; background: rgb
 .calle { font-size: 13px; opacity: .92; white-space: nowrap; }
 .rumbo { display: inline-flex; align-items: center; gap: 8px; margin-top: 4px; padding: 5px 14px; background: rgba(0, 0, 0, .4); border-radius: 999px; font-size: 16px; }
 .flecha { display: inline-block; color: var(--sol); font-size: 18px; transition: transform .08s linear; }
+.meta { display: flex; align-items: center; justify-content: center; gap: 6px; margin-top: 4px; font-size: 12.5px; white-space: nowrap; }
+.meta #h-meta { max-width: 42vw; overflow: hidden; text-overflow: ellipsis; }
+.meta b { font-family: 'Anton', sans-serif; font-weight: 400; font-size: 13px; letter-spacing: .5px; padding: 1px 7px; border-radius: 999px; background: rgba(255, 179, 71, .85); color: #2a1420; text-shadow: none; }
+.meta.escudo b { background: rgba(126, 200, 255, .9); }
 .hud-der { position: absolute; right: max(14px, env(safe-area-inset-right)); top: max(12px, env(safe-area-inset-top)); display: flex; gap: 16px; text-align: right; }
 .dato b { font-family: 'Anton', sans-serif; font-weight: 400; font-size: 24px; letter-spacing: .5px; }
 .dato.libros b { color: #ff8f8f; }
