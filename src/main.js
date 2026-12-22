@@ -4,6 +4,7 @@ import { Mundo2D } from './colision.js';
 import { Escenario } from './mundo.js';
 import { Fabrica } from './personajes.js';
 import { cargarReales } from './personajesReales.js';
+import { cargarTranseuntes, Transeuntes } from './transeuntes.js';
 import { Sonido } from './audio.js';
 import { Entrada } from './entrada.js';
 import { Juego, DIF } from './juego.js';
@@ -126,6 +127,7 @@ async function arrancar() {
   sonido = new Sonido();
   entrada = new Entrada();
   juego = new Juego({ esc, m2, mapa, camara, fabrica, sonido, ui: UI });
+  post.ocultarEnAO(juego.balizas, juego.balizaEscudo);
   minimapa = new Minimapa(mapa, $('minimapa'));
   if (import.meta.env.DEV) window.__lcdz = { juego, esc, m2, camara, renderer, entrada, post };
   barraCarga(0.94);
@@ -165,6 +167,16 @@ async function arrancar() {
   mostrar('p-menu');
   reloj.start();
   renderer.setAnimationLoop(bucle);
+
+  // transeúntes: se bajan después de abrir el menú, sin demorar la carga (?transeuntes=no los apaga)
+  if (reales && new URLSearchParams(location.search).get('transeuntes') !== 'no') {
+    cargarTranseuntes(reales).then((datos) => {
+      const t = new Transeuntes({ scene: esc.scene, m2, datos, nivel: Q.nivel, sombras: Q.sombras > 0 && Q.nivel !== 'baja' });
+      juego.transeuntes = t;
+      if (juego.estado !== 'inactivo') t.reiniciar(juego.p);
+      if (diagActivo) diagEstado('transeúntes', `${t.gente.length} personas`);
+    }).catch((e) => console.warn('Transeúntes no disponibles:', e));
+  }
 }
 
 // ------------------------------------------------------------------ prueba de dibujo
@@ -279,7 +291,9 @@ function bucle(t) {
 const hud = {
   energia: $('b-energia'), aguante: $('b-aguante'), calle: $('h-calle'), flecha: $('h-flecha'), dist: $('h-dist'),
   tiempo: $('h-tiempo'), conv: $('h-conv'), libros: $('h-libros'), cajaLibros: $('h-libros').parentElement,
+  meta: $('h-meta'), edif: $('h-edif'), cajaMeta: $('h-meta').parentElement,
 };
+let ultimaMeta = '';
 let ultimaCalle = '';
 function actualizarHud(lento) {
   const i = juego.info();
@@ -287,10 +301,18 @@ function actualizarHud(lento) {
   hud.energia.style.backgroundPosition = `${-(100 - i.energia) * 1.2}px 0`;
   hud.aguante.style.width = `${i.aguante}%`;
   hud.aguante.style.opacity = i.agotado ? 0.45 : 1;
-  const a = Math.atan2(-i.p.y, -i.p.x) - i.camYaw;
+  const g = i.guia;
+  const a = Math.atan2(g.y - i.p.y, g.x - i.p.x) - i.camYaw;
   hud.flecha.style.transform = `rotate(${-a}rad)`;
   if (!lento) return;
-  hud.dist.textContent = `${Math.max(0, Math.round(Math.hypot(i.p.x, i.p.y) - 6))} m`;
+  hud.dist.textContent = `${Math.round(g.d)} m`;
+  const meta = g.escudo ? 'Volvé al escudo' : `Tocá: ${g.nombre}`;
+  if (meta + i.tocados !== ultimaMeta) {
+    hud.meta.textContent = meta;
+    hud.edif.textContent = `${i.tocados}/${i.edificios}`;
+    hud.cajaMeta.classList.toggle('escudo', g.escudo);
+    ultimaMeta = meta + i.tocados;
+  }
   hud.tiempo.textContent = fmtTiempo(i.tiempo);
   hud.conv.textContent = i.convertidos;
   hud.libros.textContent = `${i.libros}/${i.maxLibros}`;
@@ -409,12 +431,31 @@ class Minimapa {
       ctx.fillStyle = e.estado === 'zombie' ? '#7fe39a' : '#ff4a4a';
       ctx.beginPath(); ctx.arc(x, y, e.estado === 'zombie' ? 2.6 : 3.6, 0, Math.PI * 2); ctx.fill();
     }
-    // meta
-    let [mx, my] = aPant(0, 0);
-    const dm = Math.hypot(mx - W / 2, my - Hh / 2);
-    if (dm > R) { mx = W / 2 + ((mx - W / 2) / dm) * R; my = Hh / 2 + ((my - Hh / 2) / dm) * R; }
-    ctx.fillStyle = '#7ec8ff'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(mx, my, 6.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    const alBorde = (x, y) => {
+      const d = Math.hypot(x - W / 2, y - Hh / 2);
+      return d > R ? [W / 2 + ((x - W / 2) / d) * R, Hh / 2 + ((y - Hh / 2) / d) * R] : [x, y];
+    };
+    // edificios por tocar: los que están en el mapa y, en el borde, el que marca la flecha
+    const g = juego.guia;
+    ctx.strokeStyle = '#2a1420'; ctx.lineWidth = 1.5;
+    for (const o of juego.objetivos.lista) {
+      if (o.tocado) continue;
+      let [x, y] = aPant(o.cx, o.cy);
+      const fuera = Math.hypot(x - W / 2, y - Hh / 2) > R;
+      if (fuera && o !== g.o) continue;
+      [x, y] = alBorde(x, y);
+      const t = o === g.o ? 6 : 4.5;
+      ctx.fillStyle = o === g.o ? '#ffb347' : '#e8a24a';
+      ctx.beginPath(); ctx.moveTo(x, y - t); ctx.lineTo(x + t, y); ctx.lineTo(x, y + t); ctx.lineTo(x - t, y); ctx.closePath();
+      ctx.fill(); ctx.stroke();
+    }
+    // escudo: apagado hasta que se tocan todos los edificios
+    const [mx, my] = alBorde(...aPant(0, 0));
+    const listo = juego.objetivos.completos;
+    if (listo || Math.hypot(mx - W / 2, my - Hh / 2) < R - 0.5) {
+      ctx.fillStyle = listo ? '#7ec8ff' : '#5d6b78'; ctx.strokeStyle = listo ? '#fff' : '#9aa6b0'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(mx, my, listo ? 6.5 : 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    }
     ctx.restore();
     // jugador
     ctx.save();
@@ -459,7 +500,7 @@ async function empezar(dif) {
   entrada.reiniciar();
   entrada.habilitado = true;
   $('intro-esquina').textContent = l.esquina;
-  $('intro-dist').textContent = `El escudo está a ${l.cuadras} cuadras. Dificultad: ${DIF[dif].nombre}.`;
+  $('intro-dist').textContent = `Tocá los ${l.edificios} edificios emblemáticos y después llegá al escudo. Dificultad: ${DIF[dif].nombre}.`;
   $('hud').hidden = false;
   $('tactil').hidden = !tactil;
   chequearOrientacion();
@@ -528,7 +569,9 @@ function pantallaFin(ganado, r) {
   $('fin-titulo').textContent = ganado ? '¡Llegaste al escudo!' : 'Te alcanzaron';
   $('fin-sub').textContent = ganado
     ? `Dificultad ${DIF[r.dif].nombre}. Los de traje se quedaron con las ganas.`
-    : `Te faltaron ${r.restante} metros. La próxima, más libros y menos acequias.`;
+    : r.tocados < r.edificios
+      ? `Tocaste ${r.tocados} de ${r.edificios} edificios. La próxima, más libros y menos acequias.`
+      : `Ya tenías los ${r.edificios} edificios y te faltaron ${r.restante} metros hasta el escudo.`;
   const st = $('fin-stats');
   st.replaceChildren();
   const dato = (etq, val) => {
@@ -538,6 +581,7 @@ function pantallaFin(ganado, r) {
     d.append(s, b); st.appendChild(d);
   };
   dato('Tiempo', fmtTiempo(r.tiempo));
+  dato('Edificios', `${r.tocados}/${r.edificios}`);
   dato('Convertidos', r.convertidos);
   if (ganado) dato('Puntaje', r.puntaje);
   const form = $('fin-form');

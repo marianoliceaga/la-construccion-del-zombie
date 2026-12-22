@@ -7,6 +7,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as TX from './texturas.js';
 import { T } from './colision.js';
+// los lotes que ocupan el hotel y el banco viven aparte para que los usen también las herramientas
+export { claseLoteEmblematico } from './lotesEmblematicos.js';
 
 const PI = Math.PI;
 const calle = (t) => t === T.VEREDA || t === T.ASFALTO || t === T.ACEQUIA;
@@ -188,23 +190,6 @@ const CHILE = { x: -49.8, y: 25.1, dx: 0.2165, dy: 0.9763 };
 const ADENTRO = [-CHILE.dy, CHILE.dx];
 const RETIRO = 4.4; // la fachada del hotel queda detrás de su terraza elevada
 const enManzana = (t, s) => [CHILE.x + CHILE.dx * t + ADENTRO[0] * s, CHILE.y + CHILE.dy * t + ADENTRO[1] * s];
-// Lotes del mapa que ocupa el hotel sobre Chile (se reemplazan) y el del fondo (pasa a patio interno)
-const LOTES_HOTEL = [[-47.8, 55.4], [-47.8, 86.4], [-46.1, 94.1]];
-const LOTE_FONDO = [-58.65, 57.7];
-
-// Lotes del mapa que ocupa el Banco Nación en Necochea y 9 de Julio (los reemplaza el banco)
-const LOTES_BANCO = [[475.6, 287.1], [491.8, 301.2], [505.1, 302.9], [510.6, 333.8]];
-
-// Clase de un lote del mapa que arma un edificio emblemático: 'hotel', 'banco', 'fondo' o null
-export function claseLoteEmblematico(pts) {
-  let cx = 0, cy = 0;
-  for (const p of pts) { cx += p[0]; cy += p[1]; }
-  cx /= pts.length; cy /= pts.length;
-  if (LOTES_HOTEL.some(([x, y]) => Math.hypot(cx - x, cy - y) < 1.5)) return 'hotel';
-  if (LOTES_BANCO.some(([x, y]) => Math.hypot(cx - x, cy - y) < 1.5)) return 'banco';
-  if (Math.hypot(cx - LOTE_FONDO[0], cy - LOTE_FONDO[1]) < 1.5) return 'fondo';
-  return null;
-}
 
 export function plazaHotel(mundo) {
   const H = 12;

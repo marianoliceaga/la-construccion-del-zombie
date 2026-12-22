@@ -4,6 +4,7 @@ import { crearLibro, geometriaPila, recursosLibro } from './personajes.js';
 import { abreviar } from './texturas.js';
 import { candidatosLargada } from './largadas.js';
 import { calcularPuntaje } from './puntaje.js';
+import { Objetivos, largoRecorrido } from './objetivos.js';
 
 export const DIF = {
   facil: { nombre: 'Fácil', vel: 3.7, max: 12, inicial: 5, intervalo: 7, libros: 8, maxLibros: 15, recarga: 6, drenaje: 10, regen: 5 },
@@ -40,6 +41,12 @@ export class Juego {
     this.pm = new THREE.Matrix4();
     this.crearPilas();
     this.crearParticulas();
+    // edificios con fachada propia: hay que tocarlos todos antes de ir al escudo
+    this.objetivos = new Objetivos(mapa, (x, y) => { const t = m2.tipo(x, y); return t === T.VEREDA || t === T.ASFALTO; });
+    this.guia = { x: 0, y: 0, d: 0, nombre: '', escudo: false };
+    this.tGuia = 0;
+    this.tFalta = 0;
+    this.crearBalizas();
     // candidatos de largada: 5 a 7 cuadras por calle
     this.largadas = candidatosLargada(mapa);
   }
@@ -76,6 +83,36 @@ export class Juego {
       this.scene.add(g);
       this.pilas.push({ x: p.x, y: p.y, grupo: g, flota, activa: true, reaparece: 0 });
     }
+  }
+
+  // Columnas de luz sobre cada edificio por tocar (una sola llamada de dibujo para todas) y otra
+  // sobre el escudo, que aparece cuando ya se tocaron todos.
+  crearBalizas() {
+    const geo = new THREE.CylinderGeometry(2.6, 2.6, 140, 12, 1, true);
+    geo.translate(0, 70, 0);
+    const mat = (color) => new THREE.MeshBasicMaterial({
+      color, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: THREE.DoubleSide,
+    });
+    const L = this.objetivos.lista;
+    const im = new THREE.InstancedMesh(geo, mat(0xffb347), L.length);
+    im.frustumCulled = false;
+    im.visible = false;
+    const m = new THREE.Matrix4();
+    L.forEach((o, i) => im.setMatrixAt(i, m.makeTranslation(o.cx, 0, -o.cy)));
+    this.scene.add(im);
+    const esc = new THREE.Mesh(geo, mat(0x7ec8ff));
+    esc.frustumCulled = false;
+    esc.visible = false;
+    this.scene.add(esc);
+    this.balizas = im;
+    this.balizaEscudo = esc;
+  }
+
+  ocultarBaliza(o) {
+    const i = this.objetivos.lista.indexOf(o);
+    if (i < 0) return;
+    this.balizas.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0));
+    this.balizas.instanceMatrix.needsUpdate = true;
   }
 
   crearParticulas() {
@@ -117,7 +154,19 @@ export class Juego {
     const it = this.largadas[k];
     const esquina = this.m2.cercanoDeTipo(it.x + 0.01, it.y + 0.01, T.VEREDA, 16);
     const nombres = it.n.slice(0, 2).map((n) => abreviar(this.mapa.names[n]));
-    this.largada = { esquina: nombres.join(' y '), distancia: it.d, cuadras: Math.max(5, Math.min(7, Math.round(it.d / 128))) };
+    // distancia de referencia para el puntaje: el recorrido por todos los edificios hasta el escudo
+    this.largada = {
+      esquina: nombres.join(' y '), distancia: largoRecorrido(this.objetivos.referencia, it.x, it.y),
+      edificios: this.objetivos.total,
+    };
+    this.objetivos.reiniciar();
+    const mi = new THREE.Matrix4();
+    this.objetivos.lista.forEach((o, i) => this.balizas.setMatrixAt(i, mi.makeTranslation(o.cx, 0, -o.cy)));
+    this.balizas.instanceMatrix.needsUpdate = true;
+    this.balizas.visible = true;
+    this.balizaEscudo.visible = false;
+    this.tGuia = 0;
+    this.tFalta = 0;
     // arrancar unos metros adelante de la esquina, por la vereda que más acerca al escudo,
     // para que el poste del cartel no tape al personaje
     let pos = esquina, rumbo = Math.atan2(-esquina.y, -esquina.x), mejor = Infinity;
@@ -153,6 +202,8 @@ export class Juego {
     this.prota.mesh.visible = true;
     this.prota.lanzar = 0;
     this.m2.calcularFlujo(this.p.x, this.p.y);
+    this.actualizarGuia();
+    if (this.transeuntes) this.transeuntes.reiniciar(this.p);
     for (let i = 0; i < this.dif.inicial; i++) this.spawn(28, 75, true);
     this.ubicarCamara(1);
     this.actualizarMallas(0.016);
@@ -168,6 +219,9 @@ export class Juego {
     for (const pr of this.proyectiles) this.scene.remove(pr.mesh);
     this.proyectiles = [];
     this.prota.mesh.visible = false;
+    this.balizas.visible = false;
+    this.balizaEscudo.visible = false;
+    if (this.transeuntes) this.transeuntes.ocultar();
     for (const p of this.pilas) p.grupo.visible = false;
     for (const q of this.particulas) { q.vida = 0; q.m.visible = false; }
   }
@@ -235,6 +289,8 @@ export class Juego {
     if (jugando) {
       this.tiempo += dt;
       this.moverProta(dt, ent);
+      const tocado = this.objetivos.tocar(this.p.x, this.p.y);
+      if (tocado) this.alTocar(tocado);
       if (this.esc.tranvia) this.esc.tranvia.empujar(this.p);
       this.tFlujo -= dt;
       if (this.tFlujo <= 0) { this.m2.calcularFlujo(this.p.x, this.p.y); this.tFlujo = 0.3; }
@@ -244,10 +300,16 @@ export class Juego {
       this.tFin += dt;
     }
     this.moverEnemigos(dt, jugando);
+    if (this.transeuntes) this.transeuntes.actualizar(dt, this.p, this.frustum);
     if (this.esc.tranvia) for (const e of this.enemigos) this.esc.tranvia.empujar(e);
     this.moverProyectiles(dt);
     this.moverPilas(dt);
     this.moverParticulas(dt);
+    this.tGuia -= dt;
+    if (this.tGuia <= 0) { this.actualizarGuia(); this.tGuia = 0.2; }
+    const pulso = 0.2 + 0.07 * Math.sin(this.tiempo * 3.2);
+    this.balizas.material.opacity = pulso;
+    this.balizaEscudo.material.opacity = pulso + 0.06;
     if (jugando) this.chequear(dt);
     this.ubicarCamara(dt, ent);
     this.actualizarMallas(dt);
@@ -593,9 +655,39 @@ export class Juego {
     }
   }
 
-  chequear() {
+  alTocar(o) {
+    const ob = this.objetivos;
+    this.ocultarBaliza(o);
+    // cada edificio da un respiro: la partida es larga y los de traje no aflojan
+    this.energia = Math.min(100, this.energia + 20);
+    this.sonido.toque(ob.completos);
+    if (ob.completos) {
+      this.ui.aviso('¡Tocaste todos! Ahora al escudo', 'bueno');
+      this.balizaEscudo.visible = true;
+    } else {
+      this.ui.aviso(`${o.nombre} · ${ob.tocados}/${ob.total}`, 'bueno');
+    }
+    this.tGuia = 0;
+  }
+
+  // a dónde apunta la flecha: el edificio sin tocar más cercano o, si ya están todos, el escudo
+  actualizarGuia() {
+    const g = this.guia, p = this.p;
+    const pr = this.objetivos.proximo(p.x, p.y);
+    if (pr) { g.x = pr.x; g.y = pr.y; g.d = pr.d; g.nombre = pr.o.nombre; g.escudo = false; g.o = pr.o; }
+    else { g.x = 0; g.y = 0; g.d = Math.max(0, Math.hypot(p.x, p.y) - 6); g.nombre = 'Escudo de la Plaza Independencia'; g.escudo = true; g.o = null; }
+  }
+
+  chequear(dt) {
     const p = this.p;
-    if (Math.hypot(p.x, p.y) < RADIO_META) {
+    this.tFalta -= dt;
+    if (Math.hypot(p.x, p.y) < RADIO_META && !this.objetivos.completos) {
+      if (this.tFalta <= 0) {
+        const n = this.objetivos.total - this.objetivos.tocados;
+        this.ui.aviso(n === 1 ? 'Te falta 1 edificio' : `Te faltan ${n} edificios`, 'malo');
+        this.tFalta = 4;
+      }
+    } else if (Math.hypot(p.x, p.y) < RADIO_META) {
       this.estado = 'ganado';
       this.tFin = 0;
       this.sonido.victoria();
@@ -617,6 +709,7 @@ export class Juego {
       ganado: this.estado === 'ganado', tiempo: t, convertidos: this.convertidos, dif: this.difClave,
       distancia: this.largada.distancia, puntaje: this.estado === 'ganado' ? calcularPuntaje(this.largada.distancia, t, this.convertidos) : 0,
       restante: Math.round(Math.hypot(this.p.x, this.p.y)),
+      tocados: this.objetivos.tocados, edificios: this.objetivos.total,
     };
   }
 
@@ -683,6 +776,7 @@ export class Juego {
     return {
       energia: this.energia, aguante: this.aguante, agotado: this.agotado, libros: this.libros, maxLibros: this.dif.maxLibros,
       tiempo: this.tiempo, convertidos: this.convertidos, p: this.p, camYaw: this.camYaw,
+      guia: this.guia, tocados: this.objetivos.tocados, edificios: this.objetivos.total,
     };
   }
 }

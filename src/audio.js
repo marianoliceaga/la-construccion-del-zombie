@@ -211,6 +211,13 @@ export class Sonido {
     o.start(t); lfo.start(t); o.stop(t + 1.05); lfo.stop(t + 1.05);
   }
   recarga() { if (!this.ok()) return; const t = this.t(); [72, 76, 79, 84].forEach((n, i) => this.osc('triangle', NOTA(n), null, t + i * 0.06, 0.18, 0.18)); }
+  // edificio tocado: dos notas; con el último, el arpegio entero
+  toque(final = false) {
+    if (!this.ok()) return;
+    const t = this.t();
+    (final ? [72, 76, 79, 84, 88] : [79, 84]).forEach((n, i) => this.osc('triangle', NOTA(n), null, t + i * 0.07, 0.24, 0.17));
+    this.osc('sine', NOTA(96), null, t + 0.05, 0.45, 0.04);
+  }
   sinLibros() { if (!this.ok()) return; this.osc('square', 180, 120, this.t(), 0.12, 0.08); }
   agarron() {
     if (!this.ok()) return;
